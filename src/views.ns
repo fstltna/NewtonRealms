@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kRmVersion, "0.5.1");
+DefConst('kRmVersion, "1.0.0");
 
 DefConst('kRmFrameStyle, {penSize: 2, penPattern: vfBlack, fillPattern: vfWhite});
 DefConst('kRmCellStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});

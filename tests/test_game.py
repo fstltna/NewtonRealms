@@ -274,7 +274,7 @@ def leaf():
     c = 0
     while n.v('gTextSlip'): fit(n.v('gPageView')[S('text')]); c += 1; n.click(str(send(n, 'PageButton')), n.v('gTextSlip'))
     return c
-n.ip.send(info, 'DoInfoHelp', []); shot(n, 'help'); assert leaf() == 4; n.ip.send(info, 'DoInfoAbout', []); assert '0.5.1' in n.v('gPageView')[S('text')]; leaf()
+n.ip.send(info, 'DoInfoHelp', []); shot(n, 'help'); assert leaf() == 4; n.ip.send(info, 'DoInfoAbout', []); assert '1.0.0' in n.v('gPageView')[S('text')]; leaf()
 n.click('Menu'); n.pick('Log'); shot(n, 'log'); leaf(); n.click('Menu'); n.pick('Standings'); assert 'Sir Aldric' in n.v('gPageView')[S('text')]; leaf()
 n.ip.send(info, 'DoInfoPrefs', []); n.v('gSoundBox')[S('viewValue')] = None; n.click('Speed: Normal', n.v('gPrefsSlip')); n.click('OK', n.v('gPrefsSlip')); assert n.v('gSoundOff') and n.v('gSpeed') == 2 and n.prefs[S('speed')] == 2; k = n.sounds; play(n); assert n.sounds == k
 g = plain(n.v('g')); n.click('New game'); n.slip_tap(n.v('gSeatSlip'), 50, 5); assert n.v('gSeats')[0] == 2; n.click('Cancel', n.v('gSeatSlip')); assert n.v('gSeats')[0] == 1 and plain(n.v('g')) == g
@@ -332,4 +332,12 @@ for w, h in ((320, 434), (320, 480), (480, 274), (434, 320), (480, 290), (480, 3
         for i in SETS[g_]: G(n, 'lv')[i] = l
     G(n, 'pawn')[4] = G(n, 'pawn')[25] = True; G(n, 'p')[5][S('jail')] = 1; G(n, 'p')[5][S('pos')] = 9; G(n, 'p')[3][S('pos')] = 13; G(n, 'p')[4][S('pos')] = 24; G(n, 'p')[1][S('pos')] = 13; G(n, 'p')[2][S('pos')] = 31; G(n, 'p')[3][S('pard')] = 1
     put(n, 'cur', 0); put(n, 'phase', S('roll')); put(n, 'dragon', 13); send(n, 'Resume'); shot(n, 'size%dx%d' % (w, h)); space(n, 35); shot(n, 'deed%dx%d' % (w, h)); ok(n)
+# ---------------- the news begins with a whole piece ----------------
+for w, h in ((320, 434), (480, 274)):
+    n = Newton(w, h, seed=6); seats(n, (1, 2, 2, 0, 0, 0)); put(n, 'phase', S('rest')); put(n, 'cur', 0)
+    for i in range(40):
+        for t in ('Brunna claims Winterspire for 280.', 'Vex passes.', 'The dragon scared the rent collector off. Sir Aldric stays free.')[:1 + i % 3]: send(n, 'Say', t)
+        n.cv = ImageDraw.Draw(Image.new('L', (2000, 2000))), (0, 0); n.im = Image.new('L', (2000, 2000)); n.texts = []; send(n, 'DrawIdle', n.v('views')[S('board')], *send(n, 'Middle')); del n.cv
+        got = [str(t) for t in n.texts[2:]]; log = [str(t) for t in G(n, 'log')]
+        assert any(' '.join(got) == ' '.join(log[k:]) for k in range(len(log))), got
 print('all good')

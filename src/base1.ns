@@ -357,9 +357,12 @@ DefConst('kRmBase, {
         lines := :Lines();
         top := y + 94;
         n := (y + w - 26 - top) div 12;
-        for i := Max(0, Length(lines) - n) to Length(lines) - 1 do
+        // begin with a whole piece of news, not with the rest of one
+        n := Max(0, Length(lines) - n);
+        while n < Length(lines) - 1 and not lines[n][1] do n := n + 1;
+        for i := n to Length(lines) - 1 do
         begin
-            v:DrawShape(MakeText(lines[i], x + 26, top, x + w - 24, top + 12), kRmText9);
+            v:DrawShape(MakeText(lines[i][0], x + 26, top, x + w - 24, top + 12), kRmText9);
             top := top + 12;
         end;
         // the dragon sits beside its space
@@ -665,7 +668,8 @@ DefConst('kRmBase, {
 
     AddLines: func(t)
     begin
-        foreach line in :Wrap(t, :Middle()[2] - 54) do AddArraySlot(self.gLines, line);
+        // [text, whether the news begins here]
+        foreach i, line in :Wrap(t, :Middle()[2] - 54) do AddArraySlot(self.gLines, [line, i = 0]);
         if Length(self.gLines) > 14 then ArrayRemoveCount(self.gLines, 0, Length(self.gLines) - 14);
         nil;
     end,

@@ -3,6 +3,12 @@
 The version is set in `src/views.ns` (`kRmVersion`) and shown in the About slip.
 When you build a release, set the same number in NTK's Project Settings.
 
+## 1.0.0 (2026-12-31)
+
+- First full release, after testing in Einstein.
+- The news in the middle of the board always begins with a whole piece, not
+  with the last words of an older one.
+
 ## 0.5.1 (2026-12-31)
 
 - The game is easier to follow: a pause at the dice, slower moves, and time to
