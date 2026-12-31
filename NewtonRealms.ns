@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kRmVersion, "0.5.0");
+DefConst('kRmVersion, "0.5.1");
 
 DefConst('kRmFrameStyle, {penSize: 2, penPattern: vfBlack, fillPattern: vfWhite});
 DefConst('kRmCellStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
@@ -130,6 +130,15 @@ DefConst('kRmCards, [[
 ]]);
 
 DefConst('kRmLogMax, 40);
+// Pauses in thousandths of a second, so that the game can be followed: slow,
+// normal and fast
+DefConst('kRmSpeeds, ["Slow", "Normal", "Fast"]);
+DefConst('kRmLookWait, [1000, 700, 20]);       // at the dice, before moving
+DefConst('kRmStepWait, [320, 200, 20]);        // on each space
+DefConst('kRmReadWait, [3400, 2200, 300]);     // when there is news to read
+DefConst('kRmNextWait, [1300, 800, 120]);      // when there is none
+DefConst('kRmDeedWait, [2600, 1700, 300]);     // at a deed or a trade
+DefConst('kRmCardWait, [4800, 3400, 600]);     // at a card
 DefConst('kRmBits, [1, 2, 4, 8, 16, 32]);
 // where the spots of a die are, in rows of three
 DefConst('kRmPips, [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]);
@@ -329,17 +338,13 @@ DefConst('kRmPrefsSlip, {
              inherited:?viewSetupDoneScript();
              rmBase.gSoundBox := self;
          end},
-        {_proto: protoCheckBox, text: "Fast moves",
-         viewBounds: {left: 8, top: 46, right: 210, bottom: 62},
-         viewSetupFormScript: func()
+        {_proto: protoTextButton, text: "Speed",
+         viewBounds: {left: 10, top: 48, right: 130, bottom: 62},
+         viewSetupFormScript: func() self.text := rmBase:SpeedText(),
+         buttonClickScript: func()
          begin
-             self.viewValue := rmBase.gFast;
-             inherited:?viewSetupFormScript();
-         end,
-         viewSetupDoneScript: func()
-         begin
-             inherited:?viewSetupDoneScript();
-             rmBase.gFastBox := self;
+             rmBase.gSpeed := (rmBase.gSpeed + 1) mod 3;
+             SetValue(self, 'text, rmBase:SpeedText());
          end},
         {_proto: protoTextButton, text: "OK",
          viewBounds: {left: 8, top: 70, right: 48, bottom: 86},
@@ -1612,6 +1617,8 @@ DefConst('kRmWinSnd, {
 //    winner
 //  gToken   changes whenever the game goes on; timers from before see that
 //           theirs is out of date and do nothing
+//  gNews    something was said since the last pause;  gLook: the dice have
+//           just come to rest
 //  gShown   what each space on the screen looks like now, as a number
 // ---------------------------------------------------------------------
 
@@ -1642,6 +1649,8 @@ DefConst('kRmBase, {
         self.gTally := nil;
         self.gActs := nil;
         self.gSure := nil;
+        self.gNews := nil;
+        self.gLook := nil;
         self.gToken := 0;
         self.gReady := nil;
         self.gFirst := nil;
@@ -2258,6 +2267,7 @@ DefConst('kRmBase, {
     begin
         local log := self.g.log;
         AddArraySlot(log, t & "");
+        self.gNews := true;
         if Length(log) > kRmLogMax then ArrayRemoveCount(log, 0, 1);
         if self.gLines then :AddLines(t);
         nil;
@@ -2650,6 +2660,8 @@ DefConst('kRmBase, {
         nil;
     end,
 
+    SpeedText: func() "Speed:" && kRmSpeeds[self.gSpeed],
+
     ShowPrefs: func()
     begin
         local slip;
@@ -2664,9 +2676,7 @@ DefConst('kRmBase, {
     PrefsApply: func()
     begin
         if self.gSoundBox then self.gSoundOff := not self.gSoundBox.viewValue;
-        if self.gFastBox then self.gFast := self.gFastBox.viewValue;
         self.gSoundBox := nil;
-        self.gFastBox := nil;
         :SavePrefs();
     end,
 
@@ -3515,17 +3525,23 @@ DefConst('kRmBase, {
     begin
         local g := self.g;
         local p := g.phase;
-        local t;
+        local list := kRmNextWait;
         if p = 'over then return nil;
         if p = 'dice then return 90;
-        if p = 'move then if self.gFast then return 20 else return 110;
+        if p = 'move then
+        begin
+            if self.gLook then list := kRmLookWait else list := kRmStepWait;
+            self.gLook := nil;
+            return list[self.gSpeed];
+        end;
         if g.p[:Decider()].human then return nil;
         if p = 'rest and g.tried and g.scan < kRmSpaces then return 10;
-        t := 700;
-        if p = 'card then t := 2400;
-        if p = 'buy or p = 'tradeask then t := 1200;
-        if self.gFast then t := t div 4;
-        return t;
+        if self.gNews then list := kRmReadWait;
+        self.gNews := nil;
+        if p = 'auction then list := kRmNextWait;
+        if p = 'card then list := kRmCardWait;
+        if p = 'buy or p = 'tradeask then list := kRmDeedWait;
+        return list[self.gSpeed];
     end,
 
     // the next thing that happens by itself
@@ -3537,11 +3553,12 @@ DefConst('kRmBase, {
         if g.phase = 'dice then
         begin
             g.ticks := g.ticks - 1;
-            if self.gFast then g.ticks := 0;
+            if self.gSpeed = 2 then g.ticks := 0;
             g.d1 := Random(1, 6);
             g.d2 := Random(1, 6);
             self.views.board:DoDrawing('PaintDice, []);
             if g.ticks > 0 then return :Schedule();
+            self.gLook := true;
             :Rolled();
             return :Resume();
         end;
@@ -3756,7 +3773,7 @@ DefConst('kRmBase, {
         self.gSeats := Clone(kRmSeats);
         self.gLimit := 40;
         self.gSoundOff := nil;
-        self.gFast := nil;
+        self.gSpeed := 1;
         try SetRandomSeed(Ticks()); onexception |evt.ex| do nil;
         try
         begin
@@ -3766,7 +3783,7 @@ DefConst('kRmBase, {
                 self.gSeats := DeepClone(prefs.seats);
                 self.gLimit := prefs.limit;
                 self.gSoundOff := prefs.soundOff;
-                self.gFast := prefs.fast;
+                if prefs.speed then self.gSpeed := prefs.speed;
                 self.g := DeepClone(prefs.game);
             end;
         end
@@ -3781,7 +3798,7 @@ DefConst('kRmBase, {
             prefs.seats := DeepClone(self.gSeats);
             prefs.limit := self.gLimit;
             prefs.soundOff := self.gSoundOff;
-            prefs.fast := self.gFast;
+            prefs.speed := self.gSpeed;
             prefs.game := DeepClone(self.g);
             EntryChangeXmit(prefs, kAppSymbol);
         end

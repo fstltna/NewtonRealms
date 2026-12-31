@@ -274,9 +274,9 @@ def leaf():
     c = 0
     while n.v('gTextSlip'): fit(n.v('gPageView')[S('text')]); c += 1; n.click(str(send(n, 'PageButton')), n.v('gTextSlip'))
     return c
-n.ip.send(info, 'DoInfoHelp', []); shot(n, 'help'); assert leaf() == 4; n.ip.send(info, 'DoInfoAbout', []); assert '0.5.0' in n.v('gPageView')[S('text')]; leaf()
+n.ip.send(info, 'DoInfoHelp', []); shot(n, 'help'); assert leaf() == 4; n.ip.send(info, 'DoInfoAbout', []); assert '0.5.1' in n.v('gPageView')[S('text')]; leaf()
 n.click('Menu'); n.pick('Log'); shot(n, 'log'); leaf(); n.click('Menu'); n.pick('Standings'); assert 'Sir Aldric' in n.v('gPageView')[S('text')]; leaf()
-n.ip.send(info, 'DoInfoPrefs', []); n.v('gSoundBox')[S('viewValue')] = None; n.v('gFastBox')[S('viewValue')] = True; n.click('OK', n.v('gPrefsSlip')); assert n.v('gSoundOff') and n.v('gFast'); k = n.sounds; play(n); assert n.sounds == k
+n.ip.send(info, 'DoInfoPrefs', []); n.v('gSoundBox')[S('viewValue')] = None; n.click('Speed: Normal', n.v('gPrefsSlip')); n.click('OK', n.v('gPrefsSlip')); assert n.v('gSoundOff') and n.v('gSpeed') == 2 and n.prefs[S('speed')] == 2; k = n.sounds; play(n); assert n.sounds == k
 g = plain(n.v('g')); n.click('New game'); n.slip_tap(n.v('gSeatSlip'), 50, 5); assert n.v('gSeats')[0] == 2; n.click('Cancel', n.v('gSeatSlip')); assert n.v('gSeats')[0] == 1 and plain(n.v('g')) == g
 n.click('New game'); sl = n.v('gSeatSlip')
 for i in range(6):
@@ -300,6 +300,14 @@ for q in range(2500):
     else: n.click(acts(n)[0] if n.rng.random() < .8 else acts(n)[-1])
     ok(n)
 assert set(at) >= {'roll', 'dice', 'move', 'buy', 'auction', 'card', 'rest', 'lands', 'trade'}, at; print('leaving and coming back checked in', sorted(at))
+
+# ---------------- the pace of the Newton's turns ----------------
+for sp in (0, 1, 2):
+    n = Newton(seed=4); seats(n, (2, 2, 2, 0, 0, 0), 25); n.base[S('gSpeed')] = sp; a = n.now; k = 0; wait = []
+    while phase(n) != 'over' and k < 60:
+        c = G(n, 'cur'); l = len(G(n, 'log')); b = n.now; n.run(50)
+        if G(n, 'cur') != c: k += 1
+    print('speed', sp, 'a turn takes %.1f s' % ((n.now - a) / 1000 / max(k, 1)))
 
 # ---------------- the clock ----------------
 for rate in (100000, 400000):

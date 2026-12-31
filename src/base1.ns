@@ -24,6 +24,8 @@
 //    winner
 //  gToken   changes whenever the game goes on; timers from before see that
 //           theirs is out of date and do nothing
+//  gNews    something was said since the last pause;  gLook: the dice have
+//           just come to rest
 //  gShown   what each space on the screen looks like now, as a number
 // ---------------------------------------------------------------------
 
@@ -54,6 +56,8 @@ DefConst('kRmBase, {
         self.gTally := nil;
         self.gActs := nil;
         self.gSure := nil;
+        self.gNews := nil;
+        self.gLook := nil;
         self.gToken := 0;
         self.gReady := nil;
         self.gFirst := nil;
@@ -670,6 +674,7 @@ DefConst('kRmBase, {
     begin
         local log := self.g.log;
         AddArraySlot(log, t & "");
+        self.gNews := true;
         if Length(log) > kRmLogMax then ArrayRemoveCount(log, 0, 1);
         if self.gLines then :AddLines(t);
         nil;
@@ -1062,6 +1067,8 @@ DefConst('kRmBase, {
         nil;
     end,
 
+    SpeedText: func() "Speed:" && kRmSpeeds[self.gSpeed],
+
     ShowPrefs: func()
     begin
         local slip;
@@ -1076,8 +1083,6 @@ DefConst('kRmBase, {
     PrefsApply: func()
     begin
         if self.gSoundBox then self.gSoundOff := not self.gSoundBox.viewValue;
-        if self.gFastBox then self.gFast := self.gFastBox.viewValue;
         self.gSoundBox := nil;
-        self.gFastBox := nil;
         :SavePrefs();
     end,

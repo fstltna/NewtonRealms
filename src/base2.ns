@@ -843,17 +843,23 @@
     begin
         local g := self.g;
         local p := g.phase;
-        local t;
+        local list := kRmNextWait;
         if p = 'over then return nil;
         if p = 'dice then return 90;
-        if p = 'move then if self.gFast then return 20 else return 110;
+        if p = 'move then
+        begin
+            if self.gLook then list := kRmLookWait else list := kRmStepWait;
+            self.gLook := nil;
+            return list[self.gSpeed];
+        end;
         if g.p[:Decider()].human then return nil;
         if p = 'rest and g.tried and g.scan < kRmSpaces then return 10;
-        t := 700;
-        if p = 'card then t := 2400;
-        if p = 'buy or p = 'tradeask then t := 1200;
-        if self.gFast then t := t div 4;
-        return t;
+        if self.gNews then list := kRmReadWait;
+        self.gNews := nil;
+        if p = 'auction then list := kRmNextWait;
+        if p = 'card then list := kRmCardWait;
+        if p = 'buy or p = 'tradeask then list := kRmDeedWait;
+        return list[self.gSpeed];
     end,
 
     // the next thing that happens by itself
@@ -865,11 +871,12 @@
         if g.phase = 'dice then
         begin
             g.ticks := g.ticks - 1;
-            if self.gFast then g.ticks := 0;
+            if self.gSpeed = 2 then g.ticks := 0;
             g.d1 := Random(1, 6);
             g.d2 := Random(1, 6);
             self.views.board:DoDrawing('PaintDice, []);
             if g.ticks > 0 then return :Schedule();
+            self.gLook := true;
             :Rolled();
             return :Resume();
         end;
@@ -1084,7 +1091,7 @@
         self.gSeats := Clone(kRmSeats);
         self.gLimit := 40;
         self.gSoundOff := nil;
-        self.gFast := nil;
+        self.gSpeed := 1;
         try SetRandomSeed(Ticks()); onexception |evt.ex| do nil;
         try
         begin
@@ -1094,7 +1101,7 @@
                 self.gSeats := DeepClone(prefs.seats);
                 self.gLimit := prefs.limit;
                 self.gSoundOff := prefs.soundOff;
-                self.gFast := prefs.fast;
+                if prefs.speed then self.gSpeed := prefs.speed;
                 self.g := DeepClone(prefs.game);
             end;
         end
@@ -1109,7 +1116,7 @@
             prefs.seats := DeepClone(self.gSeats);
             prefs.limit := self.gLimit;
             prefs.soundOff := self.gSoundOff;
-            prefs.fast := self.gFast;
+            prefs.speed := self.gSpeed;
             prefs.game := DeepClone(self.g);
             EntryChangeXmit(prefs, kAppSymbol);
         end

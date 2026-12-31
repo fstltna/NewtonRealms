@@ -1,6 +1,6 @@
 # NewtonRealms
 
-Version 0.5.0. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Version 0.5.1. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 A fantasy realm-trading board game for the MessagePad 2000/2100 (Newton OS 2.1), for two to six heroes. Any of them can be people sharing one Newton, or the Newton itself. It is a port of HollyRealms, with the same board, cards, prices and computer players.
 
@@ -32,7 +32,7 @@ Tap a space to read its deed. Spaces of one set have the same picture. The strip
 
 **Lands** builds, tears down, pawns and redeems. **Trade** makes an offer: tap spaces of either side to add them, and set the gold. Tap the board to hurry the Newton.
 
-The **i** button has Help, About and Prefs (sound, fast moves). The game is kept when you close it, at any point.
+The **i** button has Help, About and Prefs (sound, and slow, normal or fast play). The game is kept when you close it, at any point.
 
 ## Installing
 
@@ -74,9 +74,11 @@ Build [tntk](https://github.com/ekoeppen/tntk) with `pkg/newt0-fixes.patch` appl
 
 On [newton-re](https://github.com/dparnell/newton-re) the package has been installed, its screens looked at upright and sideways, and a 25-round game between three Newton players finished (`tests/run.ns`).
 
-**Not tested yet:** Einstein, a real Newton, and building in NTK. Please look out for:
+It has been run in Einstein, where 0.5.0 was hard to follow; 0.5.1 is slower.
 
-- whether moves and the Newton's turns go by at a good speed
+**Not tested yet:** a whole game in Einstein, a real Newton, and building in NTK. Please look out for:
+
+- whether the three speeds suit a real Newton
 - whether the owner's letters and towers are easy to read
 - turning the screen, and switching the Newton off, in the middle of a game
 

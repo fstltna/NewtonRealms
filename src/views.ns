@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kRmVersion, "0.5.0");
+DefConst('kRmVersion, "0.5.1");
 
 DefConst('kRmFrameStyle, {penSize: 2, penPattern: vfBlack, fillPattern: vfWhite});
 DefConst('kRmCellStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
@@ -130,6 +130,15 @@ DefConst('kRmCards, [[
 ]]);
 
 DefConst('kRmLogMax, 40);
+// Pauses in thousandths of a second, so that the game can be followed: slow,
+// normal and fast
+DefConst('kRmSpeeds, ["Slow", "Normal", "Fast"]);
+DefConst('kRmLookWait, [1000, 700, 20]);       // at the dice, before moving
+DefConst('kRmStepWait, [320, 200, 20]);        // on each space
+DefConst('kRmReadWait, [3400, 2200, 300]);     // when there is news to read
+DefConst('kRmNextWait, [1300, 800, 120]);      // when there is none
+DefConst('kRmDeedWait, [2600, 1700, 300]);     // at a deed or a trade
+DefConst('kRmCardWait, [4800, 3400, 600]);     // at a card
 DefConst('kRmBits, [1, 2, 4, 8, 16, 32]);
 // where the spots of a die are, in rows of three
 DefConst('kRmPips, [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]);
@@ -329,17 +338,13 @@ DefConst('kRmPrefsSlip, {
              inherited:?viewSetupDoneScript();
              rmBase.gSoundBox := self;
          end},
-        {_proto: protoCheckBox, text: "Fast moves",
-         viewBounds: {left: 8, top: 46, right: 210, bottom: 62},
-         viewSetupFormScript: func()
+        {_proto: protoTextButton, text: "Speed",
+         viewBounds: {left: 10, top: 48, right: 130, bottom: 62},
+         viewSetupFormScript: func() self.text := rmBase:SpeedText(),
+         buttonClickScript: func()
          begin
-             self.viewValue := rmBase.gFast;
-             inherited:?viewSetupFormScript();
-         end,
-         viewSetupDoneScript: func()
-         begin
-             inherited:?viewSetupDoneScript();
-             rmBase.gFastBox := self;
+             rmBase.gSpeed := (rmBase.gSpeed + 1) mod 3;
+             SetValue(self, 'text, rmBase:SpeedText());
          end},
         {_proto: protoTextButton, text: "OK",
          viewBounds: {left: 8, top: 70, right: 48, bottom: 86},

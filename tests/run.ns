@@ -11,7 +11,7 @@ rmHelp := func() begin
   call tapButtonText with (rmA.gTextSlip, if rmK < 4 then "Next" else "OK");
   if rmK < 4 then call later with (700, rmHelp)
   else begin
-   rmA.gSeats := [0,2,2,2,0,0]; rmA.gLimit := 25; rmA.gFast := true; rmA:NewGame(); rmA:Resume(); rmT := Ticks();
+   rmA.gSeats := [0,2,2,2,0,0]; rmA.gLimit := 25; rmA.gSpeed := 2; rmA:NewGame(); rmA:Resume(); rmT := Ticks();
    call waitFor with ("the end of the game", func() rmA.g.phase = 'over, func() begin
     Print("over in round " & rmA.g.round & " after " & (Ticks() - rmT) div 60 & " s, " & rmA.g.log[Length(rmA.g.log) - 1]);
     ScreenSnapshot("/tmp/h_over.pgm");
