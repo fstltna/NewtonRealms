@@ -1,0 +1,27 @@
+// Plays a whole game on newton-re (github.com/dparnell/newton-re): copy this into its
+// src/host/demo/ and run it, on a store where NewtonRealms is installed, with
+//   newton --display 320x480 --store my.store --headless 560 --script run.ns
+HostInclude("common.ns"); HostInclude("walkhelpers.ns"); HostInclude("apphelpers.ns");
+wtName := "realms"; sym := '|NewtonRealms:fstltna|;
+later := func(ms, fn) AddDelayedCall(fn, nil, ms);
+rmA := nil; rmK := 0; rmT := 0; rmBusy := 0;
+rmHelp := func() begin
+ ScreenSnapshot("/tmp/h_" & rmK & ".pgm"); rmK := rmK + 1;
+ call later with (400, func() begin
+  call tapButtonText with (rmA.gTextSlip, if rmK < 4 then "Next" else "OK");
+  if rmK < 4 then call later with (700, rmHelp)
+  else begin
+   rmA.gSeats := [0,2,2,2,0,0]; rmA.gLimit := 25; rmA.gFast := true; rmA:NewGame(); rmA:Resume(); rmT := Ticks();
+   call waitFor with ("the end of the game", func() rmA.g.phase = 'over, func() begin
+    Print("over in round " & rmA.g.round & " after " & (Ticks() - rmT) div 60 & " s, " & rmA.g.log[Length(rmA.g.log) - 1]);
+    ScreenSnapshot("/tmp/h_over.pgm");
+    call tapButtonText with (rmA, "New game");
+    call later with (900, func() begin Print("seats " & if rmA.gSeatSlip then "open" else "MISSING"); rmA:Close();
+     call later with (1500, func() begin rmA:Open(); call later with (1500, func() begin ScreenSnapshot("/tmp/h_again.pgm"); Print("kept: " & SPrintObject(rmA.g.phase)); Print("ALLDONE"); HostQuit(); end); end); end);
+   end, 500);
+  end;
+ end);
+end;
+call waitFor with ("the Newton ready", func() GetRoot().(sym) and GetRoot().extrasDrawer, func() call later with (4000, func() begin
+ rmA := GetRoot().(sym); UnRegPowerOff('|QuickSheet:host|); rmA:Open(); call later with (1500, func() begin if rmA.gSeatSlip then rmA.gSeatSlip:Close(); rmA:ShowPages("How to rule", rmA.kRmHelpPages); call later with (800, rmHelp); end);
+end), 60);

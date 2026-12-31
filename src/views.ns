@@ -1,0 +1,348 @@
+// =====================================================================
+//  NewtonRealms  -  NewtonScript source for NTK 1.6.x
+//  Target: MessagePad 2000/2100 (Newton OS 2.1), works in Einstein.
+//
+//  A fantasy realm-trading board game for two to six heroes, any of them
+//  people or the Newton.  A port of HollyRealms.
+//
+//  HOW TO BUILD: see README.md.  NewtonRealms.ns and NewtonRealms.f are
+//  put together from src/ by pkg/join.py; change the files in src/.
+//  The text file goes ABOVE the layout in the NTK project, and the
+//  layout's base view (a plain clView) gets this one-line afterScript:
+//
+//      foreach slot, val in kRmBase do thisView.(slot) := val;
+//
+//  Plain ASCII on purpose (NTK reads MacRoman text files).
+// =====================================================================
+
+// Version shown in About. Bumped with every change; see CHANGELOG.md.
+DefConst('kRmVersion, "0.5.0");
+
+DefConst('kRmFrameStyle, {penSize: 2, penPattern: vfBlack, fillPattern: vfWhite});
+DefConst('kRmCellStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
+DefConst('kRmPawnStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: kRGB_Gray5});
+DefConst('kRmBlackStyle, {penSize: 1, penPattern: vfBlack, fillPattern: vfBlack});
+DefConst('kRmLightStyle, {penSize: 1, penPattern: vfWhite, fillPattern: vfWhite});
+DefConst('kRmTurnStyle,  {penSize: 1, penPattern: kRGB_Gray3, fillPattern: kRGB_Gray3});
+DefConst('kRmFaintStyle, {penSize: 1, penPattern: kRGB_Gray6});
+DefConst('kRmRingStyle,  {penSize: 2, penPattern: vfBlack, fillPattern: vfNone});
+DefConst('kRmFont,       ROM_fontSystem9);
+DefConst('kRmText9,      {font: ROM_fontSystem9});
+DefConst('kRmTextMid,    {font: ROM_fontSystem9, justification: 'center});
+DefConst('kRmTextRight,  {font: ROM_fontSystem9, justification: 'right});
+DefConst('kRmTextBold,   {font: ROM_fontSystem10Bold});
+DefConst('kRmTextHead,   {font: ROM_fontSystem10Bold, justification: 'center});
+DefConst('kRmTextBig,    {font: ROM_fontSystem12Bold, justification: 'center});
+DefConst('kRmTextGold,   {font: ROM_fontSystem10Bold, justification: 'right});
+
+// ---------------- the rules in numbers, as in HollyRealms ----------------
+
+DefConst('kRmSpaces, 36);
+DefConst('kRmGateGold, 200);
+DefConst('kRmStartGold, 1500);
+DefConst('kRmRansom, 50);
+DefConst('kRmDungeon, 9);
+DefConst('kRmWell, 18);
+DefConst('kRmLair, 27);
+
+// kinds of space
+DefConst('kRmCorner, 0);
+DefConst('kRmRealm, 1);
+DefConst('kRmPortal, 2);
+DefConst('kRmGuild, 3);
+DefConst('kRmCard, 4);
+DefConst('kRmTax, 5);
+
+// heroes, in seat order
+DefConst('kRmKnight, 0);
+DefConst('kRmWizard, 1);
+DefConst('kRmRogue, 2);
+DefConst('kRmDwarf, 3);
+DefConst('kRmElf, 4);
+DefConst('kRmNecro, 5);
+
+// name, kind, set (or which cards), price or tax
+DefConst('kRmBoard, [
+    ["The Gate", 0, -1, 0], ["Mudwick Hollow", 1, 0, 60], ["Quest", 4, 0, 0], ["Toadmere", 1, 0, 60],
+    ["Ember Portal", 2, -1, 200], ["Goblin Tithe", 5, -1, 150], ["Thornwood", 1, 1, 100],
+    ["Whisper Glade", 1, 1, 100], ["Druid Ring", 1, 1, 120],
+    ["The Dungeon", 0, -1, 0], ["Saltwind Cove", 1, 2, 140], ["Alchemist Guild", 3, -1, 150],
+    ["Siren Rocks", 1, 2, 140], ["Kraken Port", 1, 2, 160], ["Tide Portal", 2, -1, 200],
+    ["Harvest Moon", 1, 3, 180], ["Omen", 4, 1, 0], ["Golden Barrow", 1, 3, 200],
+    ["The Moonwell", 0, -1, 0], ["Cinder Gulch", 1, 4, 220], ["Quest", 4, 0, 0], ["Ashen Forge", 1, 4, 240],
+    ["Storm Portal", 2, -1, 200], ["Frostfang Pass", 1, 5, 260], ["Glacier Keep", 1, 5, 260],
+    ["Runesmith Guild", 3, -1, 150], ["Winterspire", 1, 5, 280],
+    ["Dragon's Lair", 0, -1, 0], ["Dusk Hollow", 1, 6, 300], ["Raven Court", 1, 6, 300], ["Omen", 4, 1, 0],
+    ["Crimson Manor", 1, 6, 320], ["Star Portal", 2, -1, 200], ["Crown Levy", 5, -1, 100],
+    ["Sunspire", 1, 7, 350], ["Celestial Throne", 1, 7, 400]]);
+
+// the picture on each space: a corner, or an emblem (0-7 the sets, 8 portal,
+// 9 alchemist, 10 runesmith, 11 quest, 12 omen, 13 tax)
+DefConst('kRmArt, [0, 0, 11, 0, 8, 13, 1, 1, 1, 1, 2, 9, 2, 2, 8, 3, 12, 3,
+                   2, 4, 11, 4, 8, 5, 5, 10, 5, 3, 6, 6, 12, 6, 8, 13, 7, 7]);
+
+DefConst('kRmSetNames, ["Mirelands", "Greenwood", "Siren Coast", "Harvest Vale",
+                        "Ashlands", "Frostreach", "Duskmoor", "High Heavens"]);
+DefConst('kRmSets, [[1, 3], [6, 7, 8], [10, 12, 13], [15, 17], [19, 21], [23, 24, 26], [28, 29, 31], [34, 35]]);
+DefConst('kRmPortals, [4, 14, 22, 32]);
+DefConst('kRmGuilds, [11, 25]);
+DefConst('kRmSetCost, [50, 50, 100, 100, 150, 150, 200, 200]);
+// how many times the bare rent: bare, 1 to 3 towers, castle
+DefConst('kRmTimes, [1, 5, 14, 32, 45]);
+
+DefConst('kRmHeroes, ["Sir Aldric", "Maelis", "Vex", "Brunna", "Sylvar", "Morwen"]);
+DefConst('kRmShort, ["Aldric", "Maelis", "Vex", "Brunna", "Sylvar", "Morwen"]);
+DefConst('kRmClasses, ["Knight", "Wizard", "Rogue", "Dwarf", "Elf", "Necromancer"]);
+DefConst('kRmPerks, ["Leaves the dungeon for free", "Half again as much gold from cards",
+                     "A tenth off every rent", "Builds for a fifth less",
+                     "40 extra gold at the Gate", "A tenth more from every rent"]);
+// who sits where at first: 0 nobody, 1 a person, 2 the Newton
+DefConst('kRmSeats, [1, 2, 2, 2, 0, 0]);
+DefConst('kRmSeatNames, ["Empty", "Human", "Newton"]);
+
+// text, what happens, how much
+DefConst('kRmCards, [[
+    ["The miller's daughter was only lost in the maze. Her father pays you 50.", 'gold, 50],
+    ["You sell a griffin egg to a collector who asks no questions. Collect 100.", 'gold, 100],
+    ["Three trolls, one bridge, no witnesses. Collect 75.", 'gold, 75],
+    ["Your horse eats a noble's hat. Pay 40.", 'gold, -40],
+    ["The healer sends her bill. Pay 60.", 'gold, -60],
+    ["A caravan needs an escort home. Advance to the Gate.", 'goto, 0],
+    ["The druids ask for you by name. Advance to Druid Ring.", 'goto, 8],
+    ["A messenger owl circles twice. Advance to Winterspire.", 'goto, 26],
+    ["Step through the nearest portal.", 'portal, 0],
+    ["The queen owes you a favour. Keep this pardon until you need it.", 'pardon, 0],
+    ["Bards sing of you in every tavern. Each rival pays you 25.", 'tribute, 25],
+    ["You ring the dinner gong at the wrong cave. The dragon takes wing.", 'dragon, 0]
+], [
+    ["The stars spell your name, more or less. Collect 60.", 'gold, 60],
+    ["A forgotten aunt leaves you her cauldron, full of coins. Collect 120.", 'gold, 120],
+    ["The comet was good luck after all. Collect 40.", 'gold, 40],
+    ["Moths have found the royal wardrobe. Pay 50.", 'gold, -50],
+    ["Your prophecy came true, and the seer wants her fee. Pay 80.", 'gold, -80],
+    ["The sheriff mistakes you for someone worse. Go to the dungeon.", 'dungeon, 0],
+    ["The wind changes. Go back three spaces.", 'back, 3],
+    ["Earth giants dance all night. Pay 30 for each tower and 120 for each castle.", 'repair, 30],
+    ["The throne room doors stand open. Advance to Celestial Throne.", 'goto, 35],
+    ["The tide goes out and does not come back. Advance to Siren Rocks.", 'goto, 12],
+    ["A ghost remembers where the keys are. Keep this pardon until you need it.", 'pardon, 0],
+    ["A shadow crosses the moon. The dragon takes wing.", 'dragon, 0]
+]]);
+
+DefConst('kRmLogMax, 40);
+DefConst('kRmBits, [1, 2, 4, 8, 16, 32]);
+// where the spots of a die are, in rows of three
+DefConst('kRmPips, [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]);
+DefConst('kRmActKeys, ['act0, 'act1, 'act2, 'act3]);
+DefConst('kRmMenu, ["New game", "Log", "Standings"]);
+DefConst('kRmGoldText, ["-50", "-10", "+10", "+50"]);
+DefConst('kRmGoldStep, [-50, -10, 10, 50]);
+
+DefConst('kRmHelpPages, [
+    "Roll and travel clockwise. Each time you pass the Gate you collect 200 gold.\n\nLand on an unclaimed realm, portal or guild and you may claim it. If you don't, it goes to auction and anyone can bid.\n\nLand on a rival's space and you pay rent. Owning every realm of a set, those with the same picture, doubles its bare rent and lets you build.",
+    "Build evenly across a set: up to three towers on each realm, then a castle. Tearing one down returns two fifths of its price.\n\nShort of gold? Pawn a space for half its price. It turns gray and earns nothing until you redeem it.\n\nThe dragon takes wing whenever anyone rolls doubles. No rent is paid where it sits.",
+    "Doubles let you roll again, but three in a row lands you in the dungeon. So does the Dragon's Lair. Leave by paying 50, showing a pardon or rolling doubles. After three failed tries you are let go.\n\nTaxes, fines and ransoms fall into the Moonwell. Land there to take it all.\n\nThe last hero standing wins, or the richest when the rounds run out.",
+    "Tap a space to read its deed. The letter on it is its owner's, and black bars are towers.\n\nLands: tap one of your spaces to build, tear down, pawn or redeem.\n\nTrade: tap spaces to add them, set the gold, then Offer. Built-up sets cannot be traded.\n\nBlack tokens are people, white ones the Newton. Tap the board to hurry the Newton. Menu starts a new game and shows the log and the standings."
+]);
+
+DefConst('kRmAboutText,
+    "Version " & kRmVersion & "\nClaim the land. Raise castles. Mind the dragon.\n\n(C) 2026 - Marisa Giancarla\ninfo@newtoncity.org\nhttps://newtoncity.org");
+
+// ---------------------------------------------------------------------
+//  Child view templates
+// ---------------------------------------------------------------------
+
+DefConst('kRmStatusView, {
+    _proto: protoStaticText,
+    text: "",
+    viewFont: ROM_fontSystem10Bold,
+    viewJustify: vjCenterH + oneLineOnly,
+    viewSetupFormScript: func() self.viewBounds := rmBase:Layout().status,
+    viewSetupDoneScript: func() rmBase.views.status := self
+});
+
+DefConst('kRmCanvas, {
+    viewClass: clView,
+    viewFlags: vVisible + vClickable,
+    viewFormat: vfNone,
+    boxKey: 'board,
+    viewSetupFormScript: func() self.viewBounds := rmBase:Layout().(self.boxKey),
+    viewSetupDoneScript: func() rmBase.views.(self.boxKey) := self,
+    viewDrawScript: func() rmBase:DrawCanvas(self, self.boxKey),
+    // used with DoDrawing, to draw only what changes
+    PaintSome: func(cells, middle) rmBase:DrawSome(self, cells, middle),
+    PaintDice: func() rmBase:DrawDice(self),
+    viewClickScript: func(unit)
+    begin
+        local b := self:GlobalBox();
+        rmBase:CanvasTap(self.boxKey, GetPoint(firstX, unit) - b.left, GetPoint(firstY, unit) - b.top);
+        true;
+    end
+});
+DefConst('kRmBoardView,   {_proto: kRmCanvas, boxKey: 'board});
+DefConst('kRmPlayersView, {_proto: kRmCanvas, boxKey: 'players});
+
+DefConst('kRmButton, {
+    _proto: protoTextButton,
+    text: "",
+    slot: 0,
+    cmd: nil,
+    viewSetupFormScript: func() self.viewBounds := rmBase:Layout().btns[self.slot],
+    viewSetupDoneScript: func() rmBase.views.(self.cmd) := self,
+    buttonClickScript: func() rmBase:Command(self.cmd, self)
+});
+DefConst('kRmBtn0, {_proto: kRmButton, slot: 0, cmd: 'menu,  text: "Menu"});
+DefConst('kRmBtn1, {_proto: kRmButton, slot: 1, cmd: 'lands, text: "Lands"});
+DefConst('kRmBtn2, {_proto: kRmButton, slot: 2, cmd: 'trade, text: "Trade"});
+// what these four do depends on the state of the game
+DefConst('kRmBtn3, {_proto: kRmButton, slot: 3, cmd: 'act0});
+DefConst('kRmBtn4, {_proto: kRmButton, slot: 4, cmd: 'act1});
+DefConst('kRmBtn5, {_proto: kRmButton, slot: 5, cmd: 'act2});
+DefConst('kRmBtn6, {_proto: kRmButton, slot: 6, cmd: 'act3});
+
+// The standard "i" button in the lower left corner
+DefConst('kRmInfoButton, {
+    _proto: protoInfoButton,
+    viewFlags: vVisible + vClickable,
+    viewJustify: vjCenterH + vjCenterV,
+    viewSetupFormScript: func()
+    begin
+        local vb, w, h, q;
+        inherited:?viewSetupFormScript();   // let the proto set up its icon
+        vb := self.viewBounds;
+        w := vb.right - vb.left;
+        h := vb.bottom - vb.top;
+        if w <= 0 or h <= 0 then
+        begin
+            w := 18;
+            h := 16;
+        end;
+        q := rmBase:Layout();
+        self.viewBounds := RelBounds(q.infoLeft, q.bottomTop + (16 - h) div 2, w, h);
+    end,
+    DoInfoAbout: func() rmBase:ShowPages("NewtonRealms", [kRmAboutText]),
+    DoInfoHelp: func() rmBase:ShowPages("How to rule", kRmHelpPages),
+    DoInfoPrefs: func() rmBase:ShowPrefs()
+});
+
+DefConst('kRmCloseBox, {
+    _proto: protoCloseBox,
+    viewJustify: vjParentRightH + vjParentBottomV,
+    viewBounds: {left: -22, top: -24, right: -6, bottom: -6},
+    buttonClickScript: func() rmBase:Close()
+});
+
+DefConst('kRmTextSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 290, bottom: 250},
+    viewQuitScript: func()
+    begin
+        rmBase.gTextSlip := nil;
+        rmBase.gPageView := nil;
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 10, top: 8, right: 280, bottom: 24},
+         viewSetupFormScript: func() self.text := rmBase.gSlipTitle},
+        {_proto: protoStaticText, text: "",
+         viewFont: ROM_fontSystem9,
+         viewJustify: vjLeftH,
+         viewBounds: {left: 10, top: 28, right: 280, bottom: 222},
+         viewSetupFormScript: func() self.text := rmBase.gPages[0],
+         viewSetupDoneScript: func() rmBase.gPageView := self},
+        {_proto: protoTextButton, text: "OK",
+         viewBounds: {left: 10, top: 226, right: 60, bottom: 242},
+         viewSetupFormScript: func() self.text := rmBase:PageButton(),
+         buttonClickScript: func() rmBase:NextPage(self)}
+    ]
+});
+
+// Who plays: tap a hero to change the seat.  The game waits meanwhile.
+DefConst('kRmSeatSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 300, bottom: 250},
+    viewQuitScript: func()
+    begin
+        rmBase:SeatsClosed();
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "New game: tap a hero to change the seat",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 8, top: 6, right: 292, bottom: 20}},
+        {viewClass: clView,
+         viewFlags: vVisible + vClickable,
+         viewFormat: vfNone,
+         viewBounds: {left: 6, top: 24, right: 294, bottom: 222},
+         viewSetupDoneScript: func() rmBase.gSeatView := self,
+         viewDrawScript: func() rmBase:DrawSeats(self),
+         viewClickScript: func(unit)
+         begin
+             local b := self:GlobalBox();
+             rmBase:SeatTap((GetPoint(firstY, unit) - b.top) div 33);
+             true;
+         end},
+        {_proto: protoTextButton, text: "Cancel",
+         viewBounds: {left: 8, top: 228, right: 62, bottom: 242},
+         buttonClickScript: func() rmBase:CloseSeats()},
+        {_proto: protoTextButton, text: "40 rounds",
+         viewBounds: {left: 72, top: 228, right: 202, bottom: 242},
+         viewSetupFormScript: func() self.text := rmBase:LengthText(),
+         buttonClickScript: func()
+         begin
+             rmBase:NextLength();
+             SetValue(self, 'text, rmBase:LengthText());
+         end},
+        {_proto: protoTextButton, text: "Begin",
+         viewBounds: {left: 212, top: 228, right: 280, bottom: 242},
+         buttonClickScript: func() rmBase:StartGame()}
+    ]
+});
+
+DefConst('kRmPrefsSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 220, bottom: 96},
+    viewQuitScript: func()
+    begin
+        rmBase:PrefsApply();
+        rmBase.gPrefsSlip := nil;
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "NewtonRealms preferences",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 8, top: 6, right: 210, bottom: 20}},
+        {_proto: protoCheckBox, text: "Sound",
+         viewBounds: {left: 8, top: 26, right: 200, bottom: 42},
+         viewSetupFormScript: func()
+         begin
+             self.viewValue := not rmBase.gSoundOff;
+             inherited:?viewSetupFormScript();
+         end,
+         viewSetupDoneScript: func()
+         begin
+             inherited:?viewSetupDoneScript();
+             rmBase.gSoundBox := self;
+         end},
+        {_proto: protoCheckBox, text: "Fast moves",
+         viewBounds: {left: 8, top: 46, right: 210, bottom: 62},
+         viewSetupFormScript: func()
+         begin
+             self.viewValue := rmBase.gFast;
+             inherited:?viewSetupFormScript();
+         end,
+         viewSetupDoneScript: func()
+         begin
+             inherited:?viewSetupDoneScript();
+             rmBase.gFastBox := self;
+         end},
+        {_proto: protoTextButton, text: "OK",
+         viewBounds: {left: 8, top: 70, right: 48, bottom: 86},
+         buttonClickScript: func() if rmBase.gPrefsSlip then rmBase.gPrefsSlip:Close()}
+    ]
+});

@@ -1,0 +1,1083 @@
+// ---------------------------------------------------------------------
+//  Base (application) view, part 1: the screen and the pen.
+//
+//  g        the game, a frame that is saved as it is:
+//    p        heroes at the table: {hero, human, gold, pos, jail, pard, alive}
+//             jail: 0 free, or 1 + the tries so far;  pard: pardons held
+//    cur      whose turn it is;  round, limit: limit 0 is no limit
+//    own, lv, pawn   for each space: its owner or -1, towers (4 a castle),
+//             true when pawned;  ask: the round of the last trade asked for it
+//    phase    'roll 'dice 'move 'buy 'auction 'card 'debt 'rest 'over
+//             'lands 'trade 'tradeask;  ret: where the last three go back to
+//    d1, d2, ticks    dice, and how long they still tumble
+//    dbl, again       doubles in a row, and whether to roll again
+//    steps, dir       what is left of a move
+//    dragon, hoard    the dragon's space, the gold in the Moonwell
+//    deck, deckpos    the order of both kinds of cards, and the next ones
+//    card     [kind, number] of the card on show
+//    debt, debtto     what is owed, and to whom (-1 the Moonwell)
+//    au       auction: {sp, bid, who, cur, inn}
+//    tr       trade: {src, dst, gold (from src), sel}
+//    sel      the space whose deed is shown, or nil
+//    tried, scan      how far the Newton is in looking for a trade
+//    log      what happened, newest last
+//    winner
+//  gToken   changes whenever the game goes on; timers from before see that
+//           theirs is out of date and do nothing
+//  gShown   what each space on the screen looks like now, as a number
+// ---------------------------------------------------------------------
+
+DefConst('kRmBase, {
+    viewClass: clView,
+    viewFlags: vApplication + vVisible + vClickable,
+    viewFormat: vfFillWhite + vfFrameBlack + vfPen(2),
+    viewJustify: 0,
+    viewBounds: {left: 0, top: 0, right: 240, bottom: 320},
+    ReorientToScreen: ROM_DefRotateFunc,
+
+    stepChildren: [kRmStatusView, kRmBoardView, kRmPlayersView, kRmInfoButton,
+                   kRmBtn0, kRmBtn1, kRmBtn2, kRmBtn3, kRmBtn4, kRmBtn5, kRmBtn6, kRmCloseBox],
+
+    // ---------------- view lifecycle ----------------
+
+    viewSetupFormScript: func()
+    begin
+        local b := GetAppParams();
+        self.rmBase := self;
+        self.views := Clone({});
+        self.viewBounds := RelBounds(b.appAreaLeft, b.appAreaTop,
+                                     b.appAreaWidth, b.appAreaHeight);
+        self.gLayout := nil;
+        self.gCells := nil;
+        self.gShown := nil;
+        self.gLines := nil;
+        self.gTally := nil;
+        self.gActs := nil;
+        self.gSure := nil;
+        self.gToken := 0;
+        self.gReady := nil;
+        self.gFirst := nil;
+        :LoadPrefs();
+        if not self.g then
+        begin
+            self.gFirst := true;
+            :NewGame();
+        end;
+    end,
+
+    // Changing child views while the app is still opening makes the Newton
+    // skip its first full drawing, so that waits until just afterwards.
+    viewSetupDoneScript: func()
+    begin
+        AddDelayedSend(self, 'FirstPaint, [], 50);
+        nil;
+    end,
+
+    FirstPaint: func()
+    begin
+        if not self.views or not self.views.status then return nil;
+        self.gReady := true;
+        if self.gFirst then :OpenSeats();
+        :Resume();
+        :Dirty();
+    end,
+
+    viewDrawScript: func()
+    begin
+        local b := :LocalBox();
+        :DrawShape(MakeRect(b.left, b.top, b.right, b.bottom), kRmFrameStyle);
+    end,
+
+    viewQuitScript: func()
+    begin
+        self.gToken := self.gToken + 1;
+        self.gReady := nil;
+        if self.gTextSlip then self.gTextSlip:Close();
+        if self.gPrefsSlip then self.gPrefsSlip:Close();
+        if self.gSeatSlip then self.gSeatSlip:Close();
+        :SavePrefs();
+        self.views := nil;
+        self.g := nil;
+    end,
+
+    // The board is as wide as an upright screen; sideways it is as high as
+    // the screen, and everything else goes to the right of it.
+    Layout: func()
+    begin
+        local vb, w, h, x, cw, q, btns, step, size;
+        if self.gLayout then return self.gLayout;
+        vb := self.viewBounds;
+        w := vb.right - vb.left;
+        h := vb.bottom - vb.top;
+        btns := Array(7, nil);
+        if h >= 400 then
+        begin
+            x := (w - 313) div 2;
+            q := {bottomTop: h - 22, infoLeft: 6, btns: btns, cell: 28, corner: 44,
+                  board: RelBounds(x, 3, 313, 313),
+                  status: RelBounds(4, 318, w - 8, 15),
+                  players: RelBounds(4, 335, w - 8, 54), across: 3, rowHigh: 27};
+            step := (w - 54) div 3;
+            for i := 0 to 2 do btns[i] := RelBounds(30 + i * step, h - 22, step - 8, 14);
+            step := (w - 12) div 4;
+            for i := 0 to 3 do btns[3 + i] := RelBounds(9 + i * step, h - 42, step - 8, 14);
+        end
+        else
+        begin
+            size := 265;
+            x := size + 9;
+            cw := w - x - 6;                    // width of the column beside the board
+            q := {bottomTop: h - 22, infoLeft: x, btns: btns, cell: 24, corner: 36,
+                  board: RelBounds(4, (h - size) div 2, size, size),
+                  status: RelBounds(x, 5, cw, 15),
+                  players: RelBounds(x, 22, cw, 180), across: 1, rowHigh: 30};
+            step := (cw - 42) div 3;
+            for i := 0 to 2 do btns[i] := RelBounds(x + 24 + i * step, h - 22, step - 7, 14);
+            step := cw div 2;
+            for i := 0 to 3 do btns[3 + i] := RelBounds(x + 3 + i mod 2 * step, h - 64 + i div 2 * 20, step - 8, 14);
+        end;
+        self.gLayout := q;
+        return q;
+    end,
+
+    // left, top, width, height and side (0 below, 1 left, 2 above, 3 right)
+    // of every space; the lines between them belong to both
+    Cells: func()
+    begin
+        local q, c, k, far, list;
+        if self.gCells then return self.gCells;
+        q := :Layout();
+        c := q.cell;
+        k := q.corner;
+        far := k + 8 * c;
+        list := Array(kRmSpaces, nil);
+        list[0] := [far, far, k, k, 4];
+        list[9] := [0, far, k, k, 4];
+        list[18] := [0, 0, k, k, 4];
+        list[27] := [far, 0, k, k, 4];
+        for i := 1 to 8 do
+        begin
+            list[i] := [far - i * c, far, c, k, 0];
+            list[9 + i] := [0, far - i * c, k, c, 1];
+            list[18 + i] := [k + (i - 1) * c, 0, c, k, 2];
+            list[27 + i] := [far, k + (i - 1) * c, k, c, 3];
+        end;
+        self.gCells := list;
+        return list;
+    end,
+
+    SpaceAt: func(x, y)
+    begin
+        local b;
+        for i := 0 to kRmSpaces - 1 do
+        begin
+            b := :Cells()[i];
+            if x >= b[0] and x < b[0] + b[2] and y >= b[1] and y < b[1] + b[3] then return i;
+        end;
+        return nil;
+    end,
+
+    // ---------------- drawing ----------------
+
+    DrawCanvas: func(v, key)
+    begin
+        if not self.g then return nil;
+        if key = 'board then
+        begin
+            self.gShown := Array(kRmSpaces, nil);
+            for i := 0 to kRmSpaces - 1 do
+            begin
+                self.gShown[i] := :Looks(i);
+                :DrawSpace(v, i);
+            end;
+            :DrawMiddle(v);
+        end
+        else :DrawPlayers(v);
+        nil;
+    end,
+
+    DrawSome: func(v, cells, middle)
+    begin
+        if not self.g then return nil;
+        foreach i in cells do :DrawSpace(v, i);
+        if middle then :DrawMiddle(v);
+        nil;
+    end,
+
+    // everything about a space that can be seen, in one number
+    Looks: func(i)
+    begin
+        local g := self.g;
+        local n := g.own[i] + 1 + 8 * g.lv[i];
+        if g.pawn[i] then n := n + 40;
+        if :Ringed(i) then n := n + 80;
+        for j := 0 to Length(g.p) - 1 do
+            if g.p[j].alive and g.p[j].pos = i then n := n + 160 * kRmBits[j];
+        return n;
+    end,
+
+    Ringed: func(i)
+    begin
+        local g := self.g;
+        if g.phase = 'trade or g.phase = 'tradeask then return g.tr.sel[i];
+        return g.sel = i;
+    end,
+
+    DrawSpace: func(v, i)
+    begin
+        local g := self.g;
+        local b := :Cells()[i];
+        local l := b[0];
+        local t := b[1];
+        local w := b[2];
+        local h := b[3];
+        local side := b[4];
+        local own := g.own[i];
+        local bars, x, y, n, k, cols, rows, dx, dy;
+        v:DrawShape(MakeRect(l, t, l + w + 1, t + h + 1), kRmCellStyle);
+        if side = 4 then v:CopyBits(kRmCorners[kRmArt[i]], l + (w - 31) div 2, t + (h - 31) div 2, 0)
+        else
+        begin
+            // the strip along the inner edge shows the owner and the towers
+            if :Ownable(i) then
+            begin
+                x := l;
+                y := t;
+                if side = 1 then x := l + w - 11;
+                if side = 2 then y := t + h - 11;
+                if side = 0 or side = 2 then
+                begin
+                    n := MakeRect(x, y, x + w + 1, y + 12);
+                    if side = 0 then t := t + 11;
+                    h := h - 11;
+                end
+                else
+                begin
+                    n := MakeRect(x, y, x + 12, y + h + 1);
+                    if side = 3 then l := l + 11;
+                    w := w - 11;
+                end;
+                if g.pawn[i] then v:DrawShape(n, kRmPawnStyle) else v:DrawShape(n, kRmCellStyle);
+                if own >= 0 then
+                    if side = 0 or side = 2 then v:CopyBits(kRmLetters[g.p[own].hero], x + 1, y + 2, 1)
+                    else v:CopyBits(kRmLetters[g.p[own].hero], x + 2, y + 1, 1);
+                n := g.lv[i];
+                if n > 0 then
+                begin
+                    bars := Array(0, nil);
+                    if n = 4 then
+                    begin
+                        if side = 0 or side = 2 then x := x + 12 else y := y + 11;
+                        AddArraySlot(bars, MakeRect(x + 1, y + 5, x + 11, y + 10));
+                        for j := 0 to 2 do AddArraySlot(bars, MakeRect(x + 1 + j * 4, y + 2, x + 3 + j * 4, y + 6));
+                    end
+                    else for j := 0 to n - 1 do
+                        if side = 0 or side = 2 then AddArraySlot(bars, MakeRect(x + 12 + j * 4, y + 2, x + 15 + j * 4, y + 10))
+                        else AddArraySlot(bars, MakeRect(x + 2, y + 11 + j * 4, x + 10, y + 14 + j * 4));
+                    v:DrawShape(bars, kRmBlackStyle);
+                end;
+            end;
+            v:CopyBits(kRmEmblems[kRmArt[i]], l + (w - 19) div 2, t + (h - 19) div 2, 0);
+        end;
+        // the heroes here, from the bottom up
+        n := 0;
+        for j := 0 to Length(g.p) - 1 do if g.p[j].alive and g.p[j].pos = i then n := n + 1;
+        if n > 0 then
+        begin
+            cols := 2;
+            if side = 4 then cols := 3;
+            rows := (n + cols - 1) div cols;
+            dx := (w - 17) div (cols - 1);
+            dy := 15;
+            if rows > 1 then dy := Min(15, (h - 17) div (rows - 1));
+            k := 0;
+            for j := 0 to Length(g.p) - 1 do
+                if g.p[j].alive and g.p[j].pos = i then
+                begin
+                    x := g.p[j].hero;
+                    if g.p[j].human then x := x + 6;
+                    v:CopyBits(kRmTokens[x], l + 1 + k mod cols * dx, t + h - 15 - (rows - 1 - k div cols) * dy, 0);
+                    k := k + 1;
+                end;
+        end;
+        if :Ringed(i) then
+            v:DrawShape(MakeRect(b[0] + 1, b[1] + 1, b[0] + b[2], b[1] + b[3]), kRmRingStyle);
+        nil;
+    end,
+
+    // left, top and width of the square inside the spaces
+    Middle: func()
+    begin
+        local q := :Layout();
+        return [q.corner + 1, q.corner + 1, 8 * q.cell - 1];
+    end,
+
+    DrawMiddle: func(v)
+    begin
+        local g := self.g;
+        local m := :Middle();
+        local x := m[0];
+        local y := m[1];
+        local w := m[2];
+        local p := g.phase;
+        v:DrawShape(MakeRect(x, y, x + w, y + w), kRmLightStyle);
+        if p = 'over then return :DrawOver(v, x, y, w);
+        if p = 'auction then return :DrawAuction(v, x, y, w);
+        if p = 'trade or p = 'tradeask then return :DrawTrade(v, x, y, w);
+        if p = 'card then return :DrawCard(v, x, y, w);
+        if p = 'buy then return :DrawDeed(v, g.p[g.cur].pos, x, y, w);
+        if g.sel then return :DrawDeed(v, g.sel, x, y, w);
+        if p = 'lands then
+        begin
+            v:DrawShape(MakeText("Your lands", x, y + 40, x + w, y + 56), kRmTextBig);
+            return :DrawWrapped(v, "Tap one of your spaces to build, tear down, pawn or redeem. You need a whole set to build on it.", x + 20, y + 68, w - 40);
+        end;
+        if p = 'debt then
+        begin
+            v:DrawShape(MakeText("A debt to settle", x, y + 40, x + w, y + 56), kRmTextBig);
+            return :DrawWrapped(v, :Name(g.cur) && "owes" && g.debt && "and holds" && g.p[g.cur].gold & ". Pawn spaces or tear down towers to raise the rest.", x + 20, y + 68, w - 40);
+        end;
+        :DrawIdle(v, x, y, w);
+    end,
+
+    // the round, the dice, the dragon and the latest news
+    DrawIdle: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local t := "Round" && g.round;
+        local lines, n, top, dx, dy, b;
+        if g.limit > 0 then t := t && "of" && g.limit;
+        v:DrawShape(MakeText(t, x, y + 27, x + w, y + 41), kRmTextHead);
+        v:DrawShape(MakeText("Moonwell:" && g.hoard && "gold", x, y + 41, x + w, y + 53), kRmTextMid);
+        :DrawDice(v);
+        lines := :Lines();
+        top := y + 94;
+        n := (y + w - 26 - top) div 12;
+        for i := Max(0, Length(lines) - n) to Length(lines) - 1 do
+        begin
+            v:DrawShape(MakeText(lines[i], x + 26, top, x + w - 24, top + 12), kRmText9);
+            top := top + 12;
+        end;
+        // the dragon sits beside its space
+        b := :Cells()[g.dragon];
+        dx := Max(x, Min(x + w - 24, b[0] + (b[2] - 24) div 2));
+        dy := Max(y, Min(y + w - 24, b[1] + (b[3] - 24) div 2));
+        v:CopyBits(kRmDragons[0], dx, dy, 0);
+        nil;
+    end,
+
+    DrawDice: func(v)
+    begin
+        local m;
+        if not self.g then return nil;
+        m := :Middle();
+        :DrawDie(v, m[0] + m[2] div 2 - 34, m[1] + 58, self.g.d1);
+        :DrawDie(v, m[0] + m[2] div 2 + 4, m[1] + 58, self.g.d2);
+        nil;
+    end,
+
+    DrawDie: func(v, x, y, n)
+    begin
+        local pips := Array(0, nil);
+        v:DrawShape(MakeRoundRect(x, y, x + 30, y + 30, 8), kRmFrameStyle);
+        foreach a in kRmPips[n] do
+            AddArraySlot(pips, MakeOval(x + 5 + a mod 3 * 8, y + 5 + a div 3 * 8, x + 10 + a mod 3 * 8, y + 10 + a div 3 * 8));
+        v:DrawShape(pips, kRmBlackStyle);
+        nil;
+    end,
+
+    DrawRow: func(v, x, y, w, a, b)
+    begin
+        v:DrawShape(MakeText(a, x + 12, y, x + w - 50, y + 12), kRmText9);
+        v:DrawShape(MakeText(b & "", x + w - 76, y, x + w - 12, y + 12), kRmTextRight);
+        nil;
+    end,
+
+    DrawDeedHead: func(v, s, x, y, w)
+    begin
+        local k := kRmBoard[s][1];
+        local t := "Portal";
+        if k = kRmRealm then t := "Realm of the" && kRmSetNames[kRmBoard[s][2]];
+        if k = kRmGuild then t := "Guild";
+        v:CopyBits(kRmEmblems[kRmArt[s]], x + 6, y + 5, 0);
+        v:CopyBits(kRmEmblems[kRmArt[s]], x + w - 26, y + 5, 0);
+        v:DrawShape(MakeText(kRmBoard[s][0], x + 24, y + 3, x + w - 24, y + 17), kRmTextHead);
+        v:DrawShape(MakeText(t, x + 24, y + 17, x + w - 24, y + 29), kRmTextMid);
+        v:DrawShape(MakeLine(x + 8, y + 33, x + w - 8, y + 33), kRmCellStyle);
+        nil;
+    end,
+
+    DrawDeed: func(v, s, x, y, w)
+    begin
+        local g := self.g;
+        local k := kRmBoard[s][1];
+        local top := y + 37;
+        local t;
+        :DrawDeedHead(v, s, x, y, w);
+        if k = kRmRealm then
+        begin
+            :DrawRow(v, x, top, w, "Rent, bare land", :RentAt(s, 0, nil));
+            :DrawRow(v, x, top + 12, w, "Bare, with the set", :RentAt(s, 0, true));
+            :DrawRow(v, x, top + 24, w, "One tower", :RentAt(s, 1, true));
+            :DrawRow(v, x, top + 36, w, "Two towers", :RentAt(s, 2, true));
+            :DrawRow(v, x, top + 48, w, "Three towers", :RentAt(s, 3, true));
+            :DrawRow(v, x, top + 60, w, "Castle", :RentAt(s, 4, true));
+            :DrawRow(v, x, top + 78, w, "Tower or castle", kRmSetCost[kRmBoard[s][2]]);
+        end;
+        if k = kRmPortal then
+        begin
+            :DrawRow(v, x, top, w, "Rent, one portal", 25);
+            :DrawRow(v, x, top + 12, w, "Two portals", 50);
+            :DrawRow(v, x, top + 24, w, "Three portals", 100);
+            :DrawRow(v, x, top + 36, w, "All four portals", 200);
+        end;
+        if k = kRmGuild then
+        begin
+            :DrawRow(v, x, top, w, "Rent, one guild", "4 x dice");
+            :DrawRow(v, x, top + 12, w, "Both guilds", "10 x dice");
+        end;
+        :DrawRow(v, x, top + 90, w, "Price", kRmBoard[s][3]);
+        :DrawRow(v, x, top + 102, w, "Pawn / redeem", :PawnValue(s) && "/" && :RedeemCost(s));
+        if g.own[s] < 0 then t := "Unclaimed" else t := "Held by" && :Name(g.own[s]);
+        if g.pawn[s] then t := t & ", pawned";
+        v:DrawShape(MakeText(t, x + 4, y + w - 32, x + w - 4, y + w - 18), kRmTextHead);
+        if g.dragon = s then v:DrawShape(MakeText("The dragon is here: no rent!", x + 4, y + w - 18, x + w - 4, y + w - 6), kRmTextMid);
+        nil;
+    end,
+
+    DrawAuction: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local au := g.au;
+        local t := "No bids yet";
+        local n := 0;
+        local px, j;
+        :DrawDeedHead(v, au.sp, x, y, w);
+        v:DrawShape(MakeText("Auction", x, y + 40, x + w, y + 54), kRmTextHead);
+        :DrawRow(v, x, y + 58, w, "Price", kRmBoard[au.sp][3]);
+        if kRmBoard[au.sp][1] = kRmRealm then
+        begin
+            :DrawRow(v, x, y + 70, w, "Rent, bare land", :RentAt(au.sp, 0, nil));
+            :DrawRow(v, x, y + 82, w, "With a castle", :RentAt(au.sp, 4, true));
+        end;
+        if au.who >= 0 then t := :Name(au.who) && "bids" && au.bid;
+        v:DrawShape(MakeText(t, x, y + 102, x + w, y + 118), kRmTextBig);
+        v:DrawShape(MakeText(:Name(au.cur) && "to bid or pass", x, y + 122, x + w, y + 134), kRmTextMid);
+        for i := 0 to Length(g.p) - 1 do if au.inn[i] then n := n + 1;
+        px := x + (w - n * 24) div 2 + 4;
+        for i := 0 to Length(g.p) - 1 do if au.inn[i] then
+        begin
+            j := g.p[i].hero;
+            if g.p[i].human then j := j + 6;
+            v:CopyBits(kRmTokens[j], px, y + 146, 0);
+            if i = au.cur then v:DrawShape(MakeRect(px - 2, y + 164, px + 17, y + 167), kRmBlackStyle);
+            px := px + 24;
+        end;
+        nil;
+    end,
+
+    DrawCard: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local t := "Quest";
+        if g.card[0] = 1 then t := "Omen";
+        v:CopyBits(kRmBigs[6 + g.card[0]], x + (w - 48) div 2, y + 8, 0);
+        v:DrawShape(MakeText(t, x, y + 60, x + w, y + 76), kRmTextBig);
+        :DrawWrapped(v, kRmCards[g.card[0]][g.card[1]][0], x + 18, y + 86, w - 36);
+        v:DrawShape(MakeText("Drawn by" && :Name(g.cur), x, y + w - 22, x + w, y + w - 10), kRmTextMid);
+        nil;
+    end,
+
+    // what one side of a trade gives
+    DrawSide: func(v, q, gold, x, y, w)
+    begin
+        local g := self.g;
+        local n := 0;
+        local j := g.p[q].hero;
+        if g.p[q].human then j := j + 6;
+        v:CopyBits(kRmTokens[j], x, y, 0);
+        v:DrawShape(MakeText(kRmShort[g.p[q].hero], x + 18, y, x + w, y + 14), kRmTextBold);
+        for i := 0 to kRmSpaces - 1 do
+            if g.tr.sel[i] and g.own[i] = q then
+            begin
+                n := n + 1;
+                if n < 9 then v:DrawShape(MakeText(kRmBoard[i][0], x, y + 8 + n * 12, x + w, y + 20 + n * 12), kRmText9);
+            end;
+        if n > 8 then v:DrawShape(MakeText("and" && n - 8 && "more", x, y + 116, x + w, y + 128), kRmText9);
+        if gold > 0 then v:DrawShape(MakeText(gold && "gold", x, y + 128, x + w, y + 142), kRmTextBold);
+        if n = 0 and gold <= 0 then v:DrawShape(MakeText("nothing yet", x, y + 20, x + w, y + 32), kRmText9);
+        nil;
+    end,
+
+    // the boxes that change the gold in a trade
+    GoldBox: func(i)
+    begin
+        local m := :Middle();
+        local step := (m[2] - 12) div 4;
+        return [m[0] + 6 + i * step, m[1] + m[2] - 22, step - 4, 17];
+    end,
+
+    DrawTrade: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local half := w div 2;
+        local b;
+        :DrawSide(v, g.tr.src, g.tr.gold, x + 5, y + 5, half - 9);
+        :DrawSide(v, g.tr.dst, -g.tr.gold, x + half + 6, y + 5, half - 9);
+        v:DrawShape(MakeLine(x + half, y + 6, x + half, y + 142), kRmFaintStyle);
+        if g.phase = 'tradeask then
+        begin
+            v:DrawShape(MakeText(:Name(g.tr.dst) & ", do you accept?", x, y + w - 32, x + w, y + w - 18), kRmTextHead);
+            return nil;
+        end;
+        v:DrawShape(MakeText("Tap spaces to add them. Gold:", x, y + w - 38, x + w, y + w - 26), kRmTextMid);
+        for i := 0 to 3 do
+        begin
+            b := :GoldBox(i);
+            v:DrawShape(MakeRoundRect(b[0], b[1], b[0] + b[2], b[1] + b[3], 6), kRmCellStyle);
+            v:DrawShape(MakeText(kRmGoldText[i], b[0], b[1] + 2, b[0] + b[2], b[1] + 14), kRmTextMid);
+        end;
+        nil;
+    end,
+
+    DrawOver: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local top := y + 82;
+        local t;
+        v:CopyBits(kRmBigs[g.p[g.winner].hero], x + (w - 48) div 2, y + 8, 0);
+        v:DrawShape(MakeText(:Name(g.winner) && "rules them all", x, y + 60, x + w, y + 76), kRmTextBig);
+        for i := 0 to Length(g.p) - 1 do
+        begin
+            if g.p[i].alive then t := :Wealth(i) else t := "ruined";
+            :DrawRow(v, x + 12, top, w - 24, :Name(i), t);
+            top := top + 14;
+        end;
+        nil;
+    end,
+
+    // one box for each hero: token, name, gold, spaces held
+    DrawPlayers: func(v)
+    begin
+        local g := self.g;
+        local q := :Layout();
+        local b := v:LocalBox();
+        local w := b.right div q.across;
+        local d := :Decider();
+        local p, x, y, t, n, j;
+        for i := 0 to Length(g.p) - 1 do
+        begin
+            p := g.p[i];
+            x := i mod q.across * w;
+            y := i div q.across * q.rowHigh;
+            if i = d and p.alive and g.phase <> 'over then v:DrawShape(MakeRoundRect(x, y, x + w - 2, y + q.rowHigh - 1, 6), kRmTurnStyle);
+            j := p.hero;
+            if p.human then j := j + 6;
+            v:CopyBits(kRmTokens[j], x + 3, y + 5, 1);
+            v:DrawShape(MakeText(kRmShort[p.hero], x + 21, y + 1, x + w - 40, y + 13), kRmText9);
+            if p.alive then
+            begin
+                v:DrawShape(MakeText(p.gold & "", x + w - 44, y, x + w - 5, y + 13), kRmTextGold);
+                n := 0;
+                foreach o in g.own do if o = i then n := n + 1;
+                t := n && "lands";
+                if n = 1 then t := "1 land";
+                if p.pard > 0 then t := t & ", pardon";
+                if p.jail > 0 then t := "in the dungeon";
+            end
+            else t := "ruined";
+            v:DrawShape(MakeText(t, x + 21, y + 13, x + w - 3, y + 25), kRmText9);
+        end;
+        nil;
+    end,
+
+    DrawSeats: func(v)
+    begin
+        local y, s;
+        for i := 0 to 5 do
+        begin
+            y := i * 33;
+            s := self.gSeats[i];
+            v:CopyBits(kRmFaces[i], 2, y + 1, 0);
+            v:DrawShape(MakeText(kRmHeroes[i] & "," && kRmClasses[i], 36, y + 1, 212, y + 15), kRmTextBold);
+            v:DrawShape(MakeText(kRmPerks[i], 36, y + 15, 212, y + 27), kRmText9);
+            v:DrawShape(MakeRoundRect(214, y + 5, 280, y + 25, 8), kRmCellStyle);
+            if s > 0 then v:CopyBits(kRmTokens[i + 6 * (2 - s)], 217, y + 7, 0);
+            v:DrawShape(MakeText(kRmSeatNames[s], 233, y + 8, 279, y + 20), kRmText9);
+            if i > 0 then v:DrawShape(MakeLine(2, y - 1, 284, y - 1), kRmFaintStyle);
+        end;
+        nil;
+    end,
+
+    // ---------------- text ----------------
+
+    // the text in lines no wider than this
+    Wrap: func(t, w)
+    begin
+        local list := Array(0, nil);
+        local line := "";
+        local at := 0;
+        local len := StrLen(t);
+        local next, word, longer;
+        while at < len do
+        begin
+            next := StrPos(t, " ", at);
+            if not next then next := len;
+            word := SubStr(t, at, next - at);
+            at := next + 1;
+            if StrLen(line) = 0 then longer := word else longer := line && word;
+            if StrLen(line) > 0 and StrFontWidth(longer, kRmFont) > w then
+            begin
+                AddArraySlot(list, line);
+                line := word;
+            end
+            else line := longer;
+        end;
+        AddArraySlot(list, line);
+        return list;
+    end,
+
+    DrawWrapped: func(v, t, x, y, w)
+    begin
+        foreach line in :Wrap(t, w) do
+        begin
+            v:DrawShape(MakeText(line, x - 8, y, x + w + 8, y + 13), kRmTextMid);
+            y := y + 14;
+        end;
+        nil;
+    end,
+
+    // the latest news in lines that fit between two dragons
+    Lines: func()
+    begin
+        local log := self.g.log;
+        if not self.gLines then
+        begin
+            self.gLines := Array(0, nil);
+            for i := Max(0, Length(log) - 8) to Length(log) - 1 do :AddLines(log[i]);
+        end;
+        return self.gLines;
+    end,
+
+    AddLines: func(t)
+    begin
+        foreach line in :Wrap(t, :Middle()[2] - 54) do AddArraySlot(self.gLines, line);
+        if Length(self.gLines) > 14 then ArrayRemoveCount(self.gLines, 0, Length(self.gLines) - 14);
+        nil;
+    end,
+
+    Say: func(t)
+    begin
+        local log := self.g.log;
+        AddArraySlot(log, t & "");
+        if Length(log) > kRmLogMax then ArrayRemoveCount(log, 0, 1);
+        if self.gLines then :AddLines(t);
+        nil;
+    end,
+
+    Sound: func(snd)
+    begin
+        if self.gSoundOff then return nil;
+        try PlaySound(snd); onexception |evt.ex| do nil;
+        nil;
+    end,
+
+    // ---------------- bringing the screen up to date ----------------
+
+    // draws the spaces that have changed, and the middle if asked to
+    PaintBoard: func(middle)
+    begin
+        local cells, n;
+        if not self.views or not self.gReady or not self.gShown then return nil;
+        cells := Array(0, nil);
+        for i := 0 to kRmSpaces - 1 do
+        begin
+            n := :Looks(i);
+            if n <> self.gShown[i] then
+            begin
+                self.gShown[i] := n;
+                AddArraySlot(cells, i);
+            end;
+        end;
+        if middle or Length(cells) > 0 then self.views.board:DoDrawing('PaintSome, [cells, middle]);
+        nil;
+    end,
+
+    Paint: func()
+    begin
+        local t;
+        if not self.views or not self.gReady then return nil;
+        :PaintBoard(true);
+        // the heroes' boxes only when something in them is new
+        t := :Decider() & "";
+        if self.g.phase = 'over then t := t && "over";
+        foreach p in self.g.p do t := t && p.gold && p.pard && p.jail;
+        foreach o in self.g.own do t := t & (o + 1);
+        if not self.gTally or not StrEqual(t, self.gTally) then self.views.players:Dirty();
+        self.gTally := t;
+        :UpdateUI();
+        nil;
+    end,
+
+    StatusText: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local q := :Decider();
+        local n := :Name(q);
+        if p = 'over then return n && "has won";
+        if p = 'dice then return n && "rolls...";
+        if p = 'move then return n && "rolled" && g.d1 + g.d2;
+        if not g.p[q].human then
+        begin
+            if p = 'card then return n && "draws a card";
+            if p = 'auction then return "Auction:" && n && "is thinking";
+            return n && "is thinking...";
+        end;
+        if p = 'roll and g.p[q].jail > 0 then return n & ": in the dungeon";
+        if p = 'roll then return n & ": your roll";
+        if p = 'buy then return n & ": claim it?";
+        if p = 'auction then return n & ": your bid";
+        if p = 'card then return n & ": a card";
+        if p = 'debt then return n && "owes" && g.debt;
+        if p = 'lands then return n & ": your lands";
+        if p = 'trade then return n & ": make an offer";
+        if p = 'tradeask then return n & ": a trade";
+        if g.again and g.p[q].jail = 0 then return n & ": doubles!";
+        return n & ": done?";
+    end,
+
+    // the buttons that a person has now, up to four of [text, action]
+    Acts: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local d := :Decider();
+        local q := g.p[d];
+        local s := g.sel;
+        local a := Array(0, nil);
+        if p = 'over then return [["New game", 'new]];
+        if not q.human or p = 'dice or p = 'move then return a;
+        if p = 'roll then
+        begin
+            if q.jail > 0 then
+            begin
+                if q.hero = kRmKnight then AddArraySlot(a, ["Walk free", 'ransom])
+                else if q.gold >= kRmRansom then AddArraySlot(a, ["Pay" && kRmRansom, 'ransom]);
+                if q.pard > 0 then AddArraySlot(a, ["Pardon", 'pardon]);
+                AddArraySlot(a, ["Try doubles", 'roll]);
+            end
+            else AddArraySlot(a, ["Roll", 'roll]);
+        end;
+        if p = 'buy then
+        begin
+            if q.gold >= kRmBoard[q.pos][3] then AddArraySlot(a, ["Claim," && kRmBoard[q.pos][3], 'buy]);
+            AddArraySlot(a, ["Auction", 'auction]);
+        end;
+        if p = 'auction then
+        begin
+            if q.gold >= g.au.bid + 10 then AddArraySlot(a, ["Bid" && g.au.bid + 10, 'bid10]);
+            if q.gold >= g.au.bid + 50 then AddArraySlot(a, ["Bid" && g.au.bid + 50, 'bid50]);
+            if q.gold >= g.au.bid + 100 then AddArraySlot(a, ["Bid" && g.au.bid + 100, 'bid100]);
+            AddArraySlot(a, ["Pass", 'pass]);
+        end;
+        if p = 'card then AddArraySlot(a, ["So be it", 'card]);
+        if p = 'debt then
+        begin
+            if q.gold >= g.debt then AddArraySlot(a, ["Pay" && g.debt, 'settle])
+            else
+            begin
+                AddArraySlot(a, ["Raise gold", 'lands]);
+                if self.gSure then AddArraySlot(a, ["Really?", 'ruin]) else AddArraySlot(a, ["Give up", 'sure]);
+            end;
+        end;
+        if p = 'rest then
+            if g.again and q.jail = 0 then AddArraySlot(a, ["Go again", 'endturn])
+            else AddArraySlot(a, ["End turn", 'endturn]);
+        if p = 'lands then
+        begin
+            if s then
+            begin
+                if :CanUp(d, s) then AddArraySlot(a, ["Build" && :BuildCost(d, s), 'up]);
+                if :CanDown(d, s) then AddArraySlot(a, ["Raze, +" & :RazeGain(s), 'down]);
+                if :CanPawn(d, s) then AddArraySlot(a, ["Pawn, +" & :PawnValue(s), 'pawn]);
+                if :CanRedeem(d, s) then AddArraySlot(a, ["Redeem" && :RedeemCost(s), 'redeem]);
+            end;
+            AddArraySlot(a, ["Done", 'done]);
+        end;
+        if p = 'trade then
+        begin
+            if :TradeValid() then AddArraySlot(a, ["Offer", 'offer]);
+            AddArraySlot(a, ["Partner", 'partner]);
+            AddArraySlot(a, ["Cancel", 'done]);
+        end;
+        if p = 'tradeask then
+        begin
+            AddArraySlot(a, ["Accept", 'accept]);
+            AddArraySlot(a, ["Decline", 'decline]);
+        end;
+        return a;
+    end,
+
+    UpdateUI: func()
+    begin
+        local a, t, p;
+        if not self.views or not self.gReady then return nil;
+        a := :Acts();
+        self.gActs := a;
+        SetValue(self.views.status, 'text, :StatusText());
+        foreach i, key in kRmActKeys do
+        begin
+            t := nil;
+            if i < Length(a) then t := a[i][0];
+            :SetButton(self.views.(key), t);
+        end;
+        p := self.g.phase;
+        t := (p = 'roll or p = 'rest) and self.g.p[self.g.cur].human;
+        if t then :SetButton(self.views.lands, "Lands") else :SetButton(self.views.lands, nil);
+        if t then :SetButton(self.views.trade, "Trade") else :SetButton(self.views.trade, nil);
+        nil;
+    end,
+
+    SetButton: func(b, t)
+    begin
+        if t then
+        begin
+            if not StrEqual(b.text, t) then SetValue(b, 'text, t);
+            if not Visible(b) then b:Show();
+        end
+        else if Visible(b) then b:Hide();
+        nil;
+    end,
+
+    // ---------------- the pen ----------------
+
+    Command: func(cmd, button)
+    begin
+        local gb;
+        if not self.g or not self.views then return nil;
+        if cmd = 'menu then
+        begin
+            gb := button:GlobalBox();
+            DoPopup(kRmMenu, gb.left, Max(0, gb.top - 14 * Length(kRmMenu)), self);
+            return nil;
+        end;
+        if cmd = 'lands or cmd = 'trade then return :DoAct(cmd);
+        foreach i, key in kRmActKeys do
+            if key = cmd and self.gActs then
+                if i < Length(self.gActs) then return :DoAct(self.gActs[i][1]);
+        nil;
+    end,
+
+    pickActionScript: func(index)
+    begin
+        if not self.views then return nil;
+        if index = 0 then :OpenSeats();
+        if index = 1 then :ShowLog();
+        if index = 2 then :ShowStandings();
+        nil;
+    end,
+
+    pickCancelledScript: func() nil,
+
+    CanvasTap: func(key, x, y)
+    begin
+        local g := self.g;
+        local s, p, b;
+        if not g or not self.views or key <> 'board then return nil;
+        p := g.phase;
+        if p = 'dice or p = 'move or p = 'over then return nil;
+        // the Newton needn't take its time
+        if not g.p[:Decider()].human then return :Step(self.gToken);
+        s := :SpaceAt(x, y);
+        if p = 'trade then
+        begin
+            if s then
+            begin
+                if (g.own[s] = g.tr.src or g.own[s] = g.tr.dst) and not :Built(s) then g.tr.sel[s] := not g.tr.sel[s];
+            end
+            else for i := 0 to 3 do
+            begin
+                b := :GoldBox(i);
+                if x >= b[0] and x < b[0] + b[2] and y >= b[1] - 3 then g.tr.gold := g.tr.gold + kRmGoldStep[i];
+            end;
+            return :Paint();
+        end;
+        if p = 'roll or p = 'rest or p = 'lands then
+        begin
+            if s then if not :Ownable(s) or g.sel = s then s := nil;
+            if s = g.sel then return nil;
+            g.sel := s;
+            return :Paint();
+        end;
+        nil;
+    end,
+
+    // ---------------- windows ----------------
+
+    ShowPages: func(title, pages)
+    begin
+        local slip;
+        if not self.views then return nil;
+        if self.gTextSlip then self.gTextSlip:Close();
+        self.gSlipTitle := title & "";
+        self.gPages := pages;
+        self.gPageNo := 0;
+        slip := BuildContext(kRmTextSlip);
+        slip.rmBase := self;
+        slip:Open();
+        self.gTextSlip := slip;
+        nil;
+    end,
+
+    PageButton: func()
+    begin
+        if self.gPageNo < Length(self.gPages) - 1 then return "Next";
+        return "OK";
+    end,
+
+    NextPage: func(btn)
+    begin
+        if self.gPageNo >= Length(self.gPages) - 1 then
+        begin
+            if self.gTextSlip then self.gTextSlip:Close();
+            return nil;
+        end;
+        self.gPageNo := self.gPageNo + 1;
+        if self.gPageView then SetValue(self.gPageView, 'text, self.gPages[self.gPageNo]);
+        SetValue(btn, 'text, :PageButton());
+    end,
+
+    ShowLog: func()
+    begin
+        local pages := Array(0, nil);
+        local log := self.g.log;
+        local t := "";
+        local many := 0;
+        for i := Length(log) - 1 to 0 by -1 do
+        begin
+            t := t & log[i] & "\n";
+            many := many + 1;
+            if many = 8 or i = 0 then
+            begin
+                AddArraySlot(pages, t);
+                t := "";
+                many := 0;
+            end;
+        end;
+        :ShowPages("What happened, newest first", pages);
+        nil;
+    end,
+
+    ShowStandings: func()
+    begin
+        local g := self.g;
+        local t := "";
+        for i := 0 to Length(g.p) - 1 do
+        begin
+            t := t & :Name(i) & "," && kRmClasses[g.p[i].hero] & ": ";
+            if g.p[i].alive then t := t & :Wealth(i) & "\n" else t := t & "ruined\n";
+        end;
+        :ShowPages("Standings", [t & "\nThis counts gold, the price of every space (half when pawned) and what was built. It decides who wins when the rounds run out."]);
+        nil;
+    end,
+
+    // The seats are changed in a copy, so that Cancel leaves the game alone
+    OpenSeats: func()
+    begin
+        local slip;
+        if self.gSeatSlip then return nil;
+        self.gOldSeats := Clone(self.gSeats);
+        self.gOldLimit := self.gLimit;
+        slip := BuildContext(kRmSeatSlip);
+        slip.rmBase := self;
+        slip:Open();
+        self.gSeatSlip := slip;
+        nil;
+    end,
+
+    CloseSeats: func()
+    begin
+        if self.gOldSeats then
+        begin
+            self.gSeats := self.gOldSeats;
+            self.gLimit := self.gOldLimit;
+        end;
+        if self.gSeatSlip then self.gSeatSlip:Close();
+        nil;
+    end,
+
+    // the game goes on where it waited
+    SeatsClosed: func()
+    begin
+        self.gSeatSlip := nil;
+        self.gSeatView := nil;
+        self.gOldSeats := nil;
+        if self.gReady then AddDelayedSend(self, 'GoOn, [self.gToken], 50);
+        nil;
+    end,
+
+    GoOn: func(token)
+    begin
+        if token = self.gToken and self.gReady and self.g then :Resume();
+        nil;
+    end,
+
+    SeatTap: func(i)
+    begin
+        if i < 0 or i > 5 then return nil;
+        self.gSeats[i] := (self.gSeats[i] + 1) mod 3;
+        if self.gSeatView then self.gSeatView:Dirty();
+        nil;
+    end,
+
+    LengthText: func()
+    begin
+        if self.gLimit = 0 then return "Last one standing";
+        return self.gLimit && "rounds";
+    end,
+
+    NextLength: func()
+    begin
+        if self.gLimit = 25 then self.gLimit := 40
+        else if self.gLimit = 40 then self.gLimit := 0
+        else self.gLimit := 25;
+        nil;
+    end,
+
+    StartGame: func()
+    begin
+        local n := 0;
+        foreach s in self.gSeats do if s > 0 then n := n + 1;
+        if n < 2 then
+        begin
+            GetRoot():Notify(kNotifyAlert, "NewtonRealms", "Fill at least two seats.");
+            return nil;
+        end;
+        self.gOldSeats := nil;
+        if self.gSeatSlip then self.gSeatSlip:Close();
+        :NewGame();
+        :SavePrefs();
+        :Resume();
+        nil;
+    end,
+
+    ShowPrefs: func()
+    begin
+        local slip;
+        if self.gPrefsSlip then return nil;
+        slip := BuildContext(kRmPrefsSlip);
+        slip.rmBase := self;
+        slip:Open();
+        self.gPrefsSlip := slip;
+        nil;
+    end,
+
+    PrefsApply: func()
+    begin
+        if self.gSoundBox then self.gSoundOff := not self.gSoundBox.viewValue;
+        if self.gFastBox then self.gFast := self.gFastBox.viewValue;
+        self.gSoundBox := nil;
+        self.gFastBox := nil;
+        :SavePrefs();
+    end,

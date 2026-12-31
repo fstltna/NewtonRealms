@@ -1,0 +1,3792 @@
+// =====================================================================
+//  NewtonRealms  -  NewtonScript source for NTK 1.6.x
+//  Target: MessagePad 2000/2100 (Newton OS 2.1), works in Einstein.
+//
+//  A fantasy realm-trading board game for two to six heroes, any of them
+//  people or the Newton.  A port of HollyRealms.
+//
+//  HOW TO BUILD: see README.md.  NewtonRealms.ns and NewtonRealms.f are
+//  put together from src/ by pkg/join.py; change the files in src/.
+//  The text file goes ABOVE the layout in the NTK project, and the
+//  layout's base view (a plain clView) gets this one-line afterScript:
+//
+//      foreach slot, val in kRmBase do thisView.(slot) := val;
+//
+//  Plain ASCII on purpose (NTK reads MacRoman text files).
+// =====================================================================
+
+// Version shown in About. Bumped with every change; see CHANGELOG.md.
+DefConst('kRmVersion, "0.5.0");
+
+DefConst('kRmFrameStyle, {penSize: 2, penPattern: vfBlack, fillPattern: vfWhite});
+DefConst('kRmCellStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
+DefConst('kRmPawnStyle,  {penSize: 1, penPattern: vfBlack, fillPattern: kRGB_Gray5});
+DefConst('kRmBlackStyle, {penSize: 1, penPattern: vfBlack, fillPattern: vfBlack});
+DefConst('kRmLightStyle, {penSize: 1, penPattern: vfWhite, fillPattern: vfWhite});
+DefConst('kRmTurnStyle,  {penSize: 1, penPattern: kRGB_Gray3, fillPattern: kRGB_Gray3});
+DefConst('kRmFaintStyle, {penSize: 1, penPattern: kRGB_Gray6});
+DefConst('kRmRingStyle,  {penSize: 2, penPattern: vfBlack, fillPattern: vfNone});
+DefConst('kRmFont,       ROM_fontSystem9);
+DefConst('kRmText9,      {font: ROM_fontSystem9});
+DefConst('kRmTextMid,    {font: ROM_fontSystem9, justification: 'center});
+DefConst('kRmTextRight,  {font: ROM_fontSystem9, justification: 'right});
+DefConst('kRmTextBold,   {font: ROM_fontSystem10Bold});
+DefConst('kRmTextHead,   {font: ROM_fontSystem10Bold, justification: 'center});
+DefConst('kRmTextBig,    {font: ROM_fontSystem12Bold, justification: 'center});
+DefConst('kRmTextGold,   {font: ROM_fontSystem10Bold, justification: 'right});
+
+// ---------------- the rules in numbers, as in HollyRealms ----------------
+
+DefConst('kRmSpaces, 36);
+DefConst('kRmGateGold, 200);
+DefConst('kRmStartGold, 1500);
+DefConst('kRmRansom, 50);
+DefConst('kRmDungeon, 9);
+DefConst('kRmWell, 18);
+DefConst('kRmLair, 27);
+
+// kinds of space
+DefConst('kRmCorner, 0);
+DefConst('kRmRealm, 1);
+DefConst('kRmPortal, 2);
+DefConst('kRmGuild, 3);
+DefConst('kRmCard, 4);
+DefConst('kRmTax, 5);
+
+// heroes, in seat order
+DefConst('kRmKnight, 0);
+DefConst('kRmWizard, 1);
+DefConst('kRmRogue, 2);
+DefConst('kRmDwarf, 3);
+DefConst('kRmElf, 4);
+DefConst('kRmNecro, 5);
+
+// name, kind, set (or which cards), price or tax
+DefConst('kRmBoard, [
+    ["The Gate", 0, -1, 0], ["Mudwick Hollow", 1, 0, 60], ["Quest", 4, 0, 0], ["Toadmere", 1, 0, 60],
+    ["Ember Portal", 2, -1, 200], ["Goblin Tithe", 5, -1, 150], ["Thornwood", 1, 1, 100],
+    ["Whisper Glade", 1, 1, 100], ["Druid Ring", 1, 1, 120],
+    ["The Dungeon", 0, -1, 0], ["Saltwind Cove", 1, 2, 140], ["Alchemist Guild", 3, -1, 150],
+    ["Siren Rocks", 1, 2, 140], ["Kraken Port", 1, 2, 160], ["Tide Portal", 2, -1, 200],
+    ["Harvest Moon", 1, 3, 180], ["Omen", 4, 1, 0], ["Golden Barrow", 1, 3, 200],
+    ["The Moonwell", 0, -1, 0], ["Cinder Gulch", 1, 4, 220], ["Quest", 4, 0, 0], ["Ashen Forge", 1, 4, 240],
+    ["Storm Portal", 2, -1, 200], ["Frostfang Pass", 1, 5, 260], ["Glacier Keep", 1, 5, 260],
+    ["Runesmith Guild", 3, -1, 150], ["Winterspire", 1, 5, 280],
+    ["Dragon's Lair", 0, -1, 0], ["Dusk Hollow", 1, 6, 300], ["Raven Court", 1, 6, 300], ["Omen", 4, 1, 0],
+    ["Crimson Manor", 1, 6, 320], ["Star Portal", 2, -1, 200], ["Crown Levy", 5, -1, 100],
+    ["Sunspire", 1, 7, 350], ["Celestial Throne", 1, 7, 400]]);
+
+// the picture on each space: a corner, or an emblem (0-7 the sets, 8 portal,
+// 9 alchemist, 10 runesmith, 11 quest, 12 omen, 13 tax)
+DefConst('kRmArt, [0, 0, 11, 0, 8, 13, 1, 1, 1, 1, 2, 9, 2, 2, 8, 3, 12, 3,
+                   2, 4, 11, 4, 8, 5, 5, 10, 5, 3, 6, 6, 12, 6, 8, 13, 7, 7]);
+
+DefConst('kRmSetNames, ["Mirelands", "Greenwood", "Siren Coast", "Harvest Vale",
+                        "Ashlands", "Frostreach", "Duskmoor", "High Heavens"]);
+DefConst('kRmSets, [[1, 3], [6, 7, 8], [10, 12, 13], [15, 17], [19, 21], [23, 24, 26], [28, 29, 31], [34, 35]]);
+DefConst('kRmPortals, [4, 14, 22, 32]);
+DefConst('kRmGuilds, [11, 25]);
+DefConst('kRmSetCost, [50, 50, 100, 100, 150, 150, 200, 200]);
+// how many times the bare rent: bare, 1 to 3 towers, castle
+DefConst('kRmTimes, [1, 5, 14, 32, 45]);
+
+DefConst('kRmHeroes, ["Sir Aldric", "Maelis", "Vex", "Brunna", "Sylvar", "Morwen"]);
+DefConst('kRmShort, ["Aldric", "Maelis", "Vex", "Brunna", "Sylvar", "Morwen"]);
+DefConst('kRmClasses, ["Knight", "Wizard", "Rogue", "Dwarf", "Elf", "Necromancer"]);
+DefConst('kRmPerks, ["Leaves the dungeon for free", "Half again as much gold from cards",
+                     "A tenth off every rent", "Builds for a fifth less",
+                     "40 extra gold at the Gate", "A tenth more from every rent"]);
+// who sits where at first: 0 nobody, 1 a person, 2 the Newton
+DefConst('kRmSeats, [1, 2, 2, 2, 0, 0]);
+DefConst('kRmSeatNames, ["Empty", "Human", "Newton"]);
+
+// text, what happens, how much
+DefConst('kRmCards, [[
+    ["The miller's daughter was only lost in the maze. Her father pays you 50.", 'gold, 50],
+    ["You sell a griffin egg to a collector who asks no questions. Collect 100.", 'gold, 100],
+    ["Three trolls, one bridge, no witnesses. Collect 75.", 'gold, 75],
+    ["Your horse eats a noble's hat. Pay 40.", 'gold, -40],
+    ["The healer sends her bill. Pay 60.", 'gold, -60],
+    ["A caravan needs an escort home. Advance to the Gate.", 'goto, 0],
+    ["The druids ask for you by name. Advance to Druid Ring.", 'goto, 8],
+    ["A messenger owl circles twice. Advance to Winterspire.", 'goto, 26],
+    ["Step through the nearest portal.", 'portal, 0],
+    ["The queen owes you a favour. Keep this pardon until you need it.", 'pardon, 0],
+    ["Bards sing of you in every tavern. Each rival pays you 25.", 'tribute, 25],
+    ["You ring the dinner gong at the wrong cave. The dragon takes wing.", 'dragon, 0]
+], [
+    ["The stars spell your name, more or less. Collect 60.", 'gold, 60],
+    ["A forgotten aunt leaves you her cauldron, full of coins. Collect 120.", 'gold, 120],
+    ["The comet was good luck after all. Collect 40.", 'gold, 40],
+    ["Moths have found the royal wardrobe. Pay 50.", 'gold, -50],
+    ["Your prophecy came true, and the seer wants her fee. Pay 80.", 'gold, -80],
+    ["The sheriff mistakes you for someone worse. Go to the dungeon.", 'dungeon, 0],
+    ["The wind changes. Go back three spaces.", 'back, 3],
+    ["Earth giants dance all night. Pay 30 for each tower and 120 for each castle.", 'repair, 30],
+    ["The throne room doors stand open. Advance to Celestial Throne.", 'goto, 35],
+    ["The tide goes out and does not come back. Advance to Siren Rocks.", 'goto, 12],
+    ["A ghost remembers where the keys are. Keep this pardon until you need it.", 'pardon, 0],
+    ["A shadow crosses the moon. The dragon takes wing.", 'dragon, 0]
+]]);
+
+DefConst('kRmLogMax, 40);
+DefConst('kRmBits, [1, 2, 4, 8, 16, 32]);
+// where the spots of a die are, in rows of three
+DefConst('kRmPips, [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]);
+DefConst('kRmActKeys, ['act0, 'act1, 'act2, 'act3]);
+DefConst('kRmMenu, ["New game", "Log", "Standings"]);
+DefConst('kRmGoldText, ["-50", "-10", "+10", "+50"]);
+DefConst('kRmGoldStep, [-50, -10, 10, 50]);
+
+DefConst('kRmHelpPages, [
+    "Roll and travel clockwise. Each time you pass the Gate you collect 200 gold.\n\nLand on an unclaimed realm, portal or guild and you may claim it. If you don't, it goes to auction and anyone can bid.\n\nLand on a rival's space and you pay rent. Owning every realm of a set, those with the same picture, doubles its bare rent and lets you build.",
+    "Build evenly across a set: up to three towers on each realm, then a castle. Tearing one down returns two fifths of its price.\n\nShort of gold? Pawn a space for half its price. It turns gray and earns nothing until you redeem it.\n\nThe dragon takes wing whenever anyone rolls doubles. No rent is paid where it sits.",
+    "Doubles let you roll again, but three in a row lands you in the dungeon. So does the Dragon's Lair. Leave by paying 50, showing a pardon or rolling doubles. After three failed tries you are let go.\n\nTaxes, fines and ransoms fall into the Moonwell. Land there to take it all.\n\nThe last hero standing wins, or the richest when the rounds run out.",
+    "Tap a space to read its deed. The letter on it is its owner's, and black bars are towers.\n\nLands: tap one of your spaces to build, tear down, pawn or redeem.\n\nTrade: tap spaces to add them, set the gold, then Offer. Built-up sets cannot be traded.\n\nBlack tokens are people, white ones the Newton. Tap the board to hurry the Newton. Menu starts a new game and shows the log and the standings."
+]);
+
+DefConst('kRmAboutText,
+    "Version " & kRmVersion & "\nClaim the land. Raise castles. Mind the dragon.\n\n(C) 2026 - Marisa Giancarla\ninfo@newtoncity.org\nhttps://newtoncity.org");
+
+// ---------------------------------------------------------------------
+//  Child view templates
+// ---------------------------------------------------------------------
+
+DefConst('kRmStatusView, {
+    _proto: protoStaticText,
+    text: "",
+    viewFont: ROM_fontSystem10Bold,
+    viewJustify: vjCenterH + oneLineOnly,
+    viewSetupFormScript: func() self.viewBounds := rmBase:Layout().status,
+    viewSetupDoneScript: func() rmBase.views.status := self
+});
+
+DefConst('kRmCanvas, {
+    viewClass: clView,
+    viewFlags: vVisible + vClickable,
+    viewFormat: vfNone,
+    boxKey: 'board,
+    viewSetupFormScript: func() self.viewBounds := rmBase:Layout().(self.boxKey),
+    viewSetupDoneScript: func() rmBase.views.(self.boxKey) := self,
+    viewDrawScript: func() rmBase:DrawCanvas(self, self.boxKey),
+    // used with DoDrawing, to draw only what changes
+    PaintSome: func(cells, middle) rmBase:DrawSome(self, cells, middle),
+    PaintDice: func() rmBase:DrawDice(self),
+    viewClickScript: func(unit)
+    begin
+        local b := self:GlobalBox();
+        rmBase:CanvasTap(self.boxKey, GetPoint(firstX, unit) - b.left, GetPoint(firstY, unit) - b.top);
+        true;
+    end
+});
+DefConst('kRmBoardView,   {_proto: kRmCanvas, boxKey: 'board});
+DefConst('kRmPlayersView, {_proto: kRmCanvas, boxKey: 'players});
+
+DefConst('kRmButton, {
+    _proto: protoTextButton,
+    text: "",
+    slot: 0,
+    cmd: nil,
+    viewSetupFormScript: func() self.viewBounds := rmBase:Layout().btns[self.slot],
+    viewSetupDoneScript: func() rmBase.views.(self.cmd) := self,
+    buttonClickScript: func() rmBase:Command(self.cmd, self)
+});
+DefConst('kRmBtn0, {_proto: kRmButton, slot: 0, cmd: 'menu,  text: "Menu"});
+DefConst('kRmBtn1, {_proto: kRmButton, slot: 1, cmd: 'lands, text: "Lands"});
+DefConst('kRmBtn2, {_proto: kRmButton, slot: 2, cmd: 'trade, text: "Trade"});
+// what these four do depends on the state of the game
+DefConst('kRmBtn3, {_proto: kRmButton, slot: 3, cmd: 'act0});
+DefConst('kRmBtn4, {_proto: kRmButton, slot: 4, cmd: 'act1});
+DefConst('kRmBtn5, {_proto: kRmButton, slot: 5, cmd: 'act2});
+DefConst('kRmBtn6, {_proto: kRmButton, slot: 6, cmd: 'act3});
+
+// The standard "i" button in the lower left corner
+DefConst('kRmInfoButton, {
+    _proto: protoInfoButton,
+    viewFlags: vVisible + vClickable,
+    viewJustify: vjCenterH + vjCenterV,
+    viewSetupFormScript: func()
+    begin
+        local vb, w, h, q;
+        inherited:?viewSetupFormScript();   // let the proto set up its icon
+        vb := self.viewBounds;
+        w := vb.right - vb.left;
+        h := vb.bottom - vb.top;
+        if w <= 0 or h <= 0 then
+        begin
+            w := 18;
+            h := 16;
+        end;
+        q := rmBase:Layout();
+        self.viewBounds := RelBounds(q.infoLeft, q.bottomTop + (16 - h) div 2, w, h);
+    end,
+    DoInfoAbout: func() rmBase:ShowPages("NewtonRealms", [kRmAboutText]),
+    DoInfoHelp: func() rmBase:ShowPages("How to rule", kRmHelpPages),
+    DoInfoPrefs: func() rmBase:ShowPrefs()
+});
+
+DefConst('kRmCloseBox, {
+    _proto: protoCloseBox,
+    viewJustify: vjParentRightH + vjParentBottomV,
+    viewBounds: {left: -22, top: -24, right: -6, bottom: -6},
+    buttonClickScript: func() rmBase:Close()
+});
+
+DefConst('kRmTextSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 290, bottom: 250},
+    viewQuitScript: func()
+    begin
+        rmBase.gTextSlip := nil;
+        rmBase.gPageView := nil;
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 10, top: 8, right: 280, bottom: 24},
+         viewSetupFormScript: func() self.text := rmBase.gSlipTitle},
+        {_proto: protoStaticText, text: "",
+         viewFont: ROM_fontSystem9,
+         viewJustify: vjLeftH,
+         viewBounds: {left: 10, top: 28, right: 280, bottom: 222},
+         viewSetupFormScript: func() self.text := rmBase.gPages[0],
+         viewSetupDoneScript: func() rmBase.gPageView := self},
+        {_proto: protoTextButton, text: "OK",
+         viewBounds: {left: 10, top: 226, right: 60, bottom: 242},
+         viewSetupFormScript: func() self.text := rmBase:PageButton(),
+         buttonClickScript: func() rmBase:NextPage(self)}
+    ]
+});
+
+// Who plays: tap a hero to change the seat.  The game waits meanwhile.
+DefConst('kRmSeatSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 300, bottom: 250},
+    viewQuitScript: func()
+    begin
+        rmBase:SeatsClosed();
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "New game: tap a hero to change the seat",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 8, top: 6, right: 292, bottom: 20}},
+        {viewClass: clView,
+         viewFlags: vVisible + vClickable,
+         viewFormat: vfNone,
+         viewBounds: {left: 6, top: 24, right: 294, bottom: 222},
+         viewSetupDoneScript: func() rmBase.gSeatView := self,
+         viewDrawScript: func() rmBase:DrawSeats(self),
+         viewClickScript: func(unit)
+         begin
+             local b := self:GlobalBox();
+             rmBase:SeatTap((GetPoint(firstY, unit) - b.top) div 33);
+             true;
+         end},
+        {_proto: protoTextButton, text: "Cancel",
+         viewBounds: {left: 8, top: 228, right: 62, bottom: 242},
+         buttonClickScript: func() rmBase:CloseSeats()},
+        {_proto: protoTextButton, text: "40 rounds",
+         viewBounds: {left: 72, top: 228, right: 202, bottom: 242},
+         viewSetupFormScript: func() self.text := rmBase:LengthText(),
+         buttonClickScript: func()
+         begin
+             rmBase:NextLength();
+             SetValue(self, 'text, rmBase:LengthText());
+         end},
+        {_proto: protoTextButton, text: "Begin",
+         viewBounds: {left: 212, top: 228, right: 280, bottom: 242},
+         buttonClickScript: func() rmBase:StartGame()}
+    ]
+});
+
+DefConst('kRmPrefsSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 220, bottom: 96},
+    viewQuitScript: func()
+    begin
+        rmBase:PrefsApply();
+        rmBase.gPrefsSlip := nil;
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "NewtonRealms preferences",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 8, top: 6, right: 210, bottom: 20}},
+        {_proto: protoCheckBox, text: "Sound",
+         viewBounds: {left: 8, top: 26, right: 200, bottom: 42},
+         viewSetupFormScript: func()
+         begin
+             self.viewValue := not rmBase.gSoundOff;
+             inherited:?viewSetupFormScript();
+         end,
+         viewSetupDoneScript: func()
+         begin
+             inherited:?viewSetupDoneScript();
+             rmBase.gSoundBox := self;
+         end},
+        {_proto: protoCheckBox, text: "Fast moves",
+         viewBounds: {left: 8, top: 46, right: 210, bottom: 62},
+         viewSetupFormScript: func()
+         begin
+             self.viewValue := rmBase.gFast;
+             inherited:?viewSetupFormScript();
+         end,
+         viewSetupDoneScript: func()
+         begin
+             inherited:?viewSetupDoneScript();
+             rmBase.gFastBox := self;
+         end},
+        {_proto: protoTextButton, text: "OK",
+         viewBounds: {left: 8, top: 70, right: 48, bottom: 86},
+         buttonClickScript: func() if rmBase.gPrefsSlip then rmBase.gPrefsSlip:Close()}
+    ]
+});
+
+// Pictures, made by tools/make_tiles.py
+
+DefConst('kRmBox9, {left: 0, top: 0, right: 9, bottom: 9});
+DefConst('kRmBox15, {left: 0, top: 0, right: 15, bottom: 15});
+DefConst('kRmBox20, {left: 0, top: 0, right: 20, bottom: 20});
+DefConst('kRmBox24, {left: 0, top: 0, right: 24, bottom: 24});
+DefConst('kRmBox28, {left: 0, top: 0, right: 28, bottom: 28});
+DefConst('kRmBox32, {left: 0, top: 0, right: 32, bottom: 32});
+DefConst('kRmBox48, {left: 0, top: 0, right: 48, bottom: 48});
+
+DefConst('kRmPic0, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000000000000000000000000000014664100000000000000002AFFFFFFA20"
+        "0000000000005FFCBA319FF6000000000006FCBBC8002BCF60000000003FCBBCBB317CBCF300000000CEA318CBBACCBB"
+        "EC00000003FC8002CBBBC826BF30000008FBB318CBBBC402BF8000000BDABBABBBBBB948BDB000000EFFFFFFFFFFFFFF"
+        "FFE000000577777DC77CD777775000000000000980079000000000000000010A8008A010000000000000000A8008A000"
+        "00000000000000098008A000000000000000000A7007A0000000000000000008C44C80000000000000000001ADDA1000"
+        "00000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmPic1, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000000CC0000000000000000000006FF700000000000000000002F87F3000"
+        "000000000000000EB66BE00000000000000000AE6776EA0000000000000005F666666F600000000000001FFDFEEFEFF1"
+        "000000000000024FC88CF42000000000000001EB6666BE100000000000002FB677776BF3000000000003FA57666676AF"
+        "30000000001FFEEFFEEFFEEFF1000000000323CF9999FD323000000000001CD766667DC1000000000005FC67777776BF"
+        "60000000009F857666666758F90000000AFFEFEEEEEEEEFEFFA0000002333333CFFD33333320000000000000BFFC0000"
+        "00000000000000007BB8000000000000", 'cbits)}});
+
+DefConst('kRmPic2, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C0000000000000014001400000000299300000000000000000002FFFF20000000000000000008F99F8000"
+        "0000000000000007FBBF80000000000000000002EFFE200000000000000000004FF4000000000000000019AACFFCAA91"
+        "0000000000005FFFFFFFFFF500000000000019BACFFCAB910000000000C400004FF400003C00000002FE10105FF50101"
+        "EF30000008FFC0005FF5000BFF8000001FFFF7005FF5007FFFF10000156FFA005FF500AFF6510000000EFF504FF505FF"
+        "E00000000004FFF76FF67FFF5000000000007FFFFFFFFFF800000000000005EFFFFFFF600000000000000016AFFA6100"
+        "00000000000000000330000000000000", 'cbits)}});
+
+DefConst('kRmPic3, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000000CC0000000000000000051005FF60015000000000000FF50F66F05FF"
+        "000000000000CBECF77FCEBD000000000000B82CFFFFD28C000000000000DB12EFFE31BD000000000000EFE8AFFA8EFE"
+        "000000000000C9BFFFFFFC8D000000000000B909EFFEA08C000000000000EC42DFFD23CE000000000000DFFCBFFBCFFE"
+        "000000000000C87FFFFFF87C000000000000C907EFFE709C000000000000EE73BFFB37EE000000000000DDFFDFFDFFDD"
+        "000000000000C84FFFFFF47C000000000000BA04EFFF40AB0000000000007FB5AFFA5BF8000000000000049DEFFED940"
+        "00000000000000004FF4000000000000", 'cbits)}});
+
+DefConst('kRmPic4, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000005E10000000000000000000006FC0000000000000000000008FFB0000"
+        "00000000000000009EAF90000000000000000000AEABF2010000000000000000EDBBF67E0000000000004008FBBBDFFF"
+        "500000000002F83FBBBBCEAEA00000000009FFFDBBBBBBBCF1000000001FCCEBC93BBBBBF5000000008FBBBBC306CBBB"
+        "EA00000000EDBBBC6001ABBBCE00000000CDBBC900004CBBDC000000008FABB2000009CAF7000000004FBC80000009CB"
+        "F2000000000FCBA100002CADC00000000009FBB200005BCF6000000000007FE400009FF700000000000004EEB77CFB20"
+        "000000000000001BCCCC500000000000", 'cbits)}});
+
+DefConst('kRmPic5, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000000880000000000000000000000FF00000000000000000003F5EF5F300"
+        "000000000000551DFFFFD155000000000140CF00AFFB00FC0410000007FCBF100FF001FBCF70000002AFFF400FF004FF"
+        "FA200000003DFFF81FF17FFFD300000003FFB8FFEFFEFF8BFF30000000310018FFFF91001400000000310018FFFF8100"
+        "1300000003FFB8FFEFFEFF8BFF300000003DFFF81FF18FFFD300000002AFFF400FF004FFFB20000007FCBF100FF001FB"
+        "CF7000000140CF00AFFA00FC041000000000551DFFFFD155000000000000003F5EF5F30000000000000000000FF00000"
+        "00000000000000000880000000000000", 'cbits)}});
+
+DefConst('kRmPic6, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C000000000000001400140000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000000220012000000000000014AA05B00B509A4100000009FFFF54FBBF55FFFF9000000FFFFFFAEFFEBFFF"
+        "FFF000001FFFFFFFAAAAFFFFFFF100003FFFFFFFFFFFFFFFFFF300004FFFFFFFFFFFFFFFFFF500006FFFFFFFFFFFFFFF"
+        "FFF700009F55FFFAFFFFAFFF65FA00004100CF508FF805FD00140000000036000AB00064000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmPic7, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000000CC0000000000000000000001FF1000000000000000410001FF00001"
+        "40000000004FD1001FF1001DF4000000001DFC10099001CFD10000000001CF85DFFD58FC10000000000018BFD99DFC81"
+        "00000000000004F922228F400000000001010EE244442DE010100000CFFF9F92433429FAFFFC0000CFFF9F92433439FA"
+        "FFFC000001110ED244442DE011100000000004F823328F5000000000000018CFD99DFC81000000000001CF85EFFE58FC"
+        "10000000001DFC100AA001CFD1000000004FD1001FF1001DF4000000000410000FF1000140000000000000001FF10000"
+        "00000000000000000CC0000000000000", 'cbits)}});
+
+DefConst('kRmPic8, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C000000000000001400140000000023320000000000000000007DFFFFD7000000000000003EFECCCCEFE3"
+        "000000000003FFBAABBAABFF30000000001EFABDFFFFDBAFF1000000008FBBEF7337EEBBF900000000FEADF200001EDA"
+        "DF10000003FCBF507DFD14FBBF30000005FBCF08FFFD01FCBF60000006FBCE2FFFFE20ECAF60000006FBCD6FFF7F83FC"
+        "AF60000006FBCD5FFF508FFCBF60000006FBCE1FFF84FEECBF60000006FBCE04FFFFF3DCAF60000006FBCE1028A710EC"
+        "AF60000006FBCE00000000ECAF60000006FBCE10000100ECBF70000004FACE00000000ECAF500000ADFFFFBBBBBBBBFF"
+        "FFDA0000FFFFFFFFFFFFFFFFFFFF0000", 'cbits)}});
+
+DefConst('kRmPic9, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C000000000000001400140000003AAAAAA300000000000000006FFFFFF700000000000000002ED99DE300"
+        "000000000000000B9008C000000000000000000C9009C000000000000000000C9009C000000000000000000C9009C000"
+        "000000000000000CA009C000000000000000002F4004F20000000000000000DB0000BD0000000000000006F100001F60"
+        "0000000000001F60000006F1000000000000AF56666565FA000000000003FBCCABCDCCBF40000000000EEABA00B7ABAD"
+        "E0000000007FABBB34A06CBAF800000001FBBCCCCCC9BCCBBF10000000CD7A99999AA9A7CC000000002FEEEEEEEEEEEE"
+        "F2000000000476777777776740000000", 'cbits)}});
+
+DefConst('kRmPic10, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C000000000000001400140000000542000000000000000000007FFFFECA5000000000000003F83578ADF1"
+        "0000000000001FB1333222F8000000000000CE2A9334438F100000000008F35FFD62343F70000000003F725FFFFA4329"
+        "F0000000003F435FFBFFF733F6000000001F625FF26FFF71CC000000000F825FF5BFFE52DA000000000DA25FFFFF9333"
+        "E8000000000BC25FFFC53333F60000000008E25FFFC33434F40000000006F35FFFFD4335F20000000004F35FF6FFE427"
+        "F10000000002F55FF35FFF48E00000000000F74FF435EF69D00000000000E81A8232351BB00000000000CE898999998F"
+        "9000000000006EEEEEEEEEED40000000", 'cbits)}});
+
+DefConst('kRmPic11, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C0000000000000014001400134444444444444100000001EFFFFFFFFFFFFFFE20000006F6666666666666"
+        "6F70000004FDCDDDDDDDDDDCCF400000006DFBBBBBBBBBBFD60000000004F0000000000E400000000005E3BBBBBBBB3E"
+        "600000000005E4EEEEEEEE4E600000000005F0111111110F500000000005E6FFFFFFFF5E600000000005F1344445551E"
+        "500000000005E3999980000F500000000005E4EEEED1000F500000000005F0000000000F600000000004E0000000000E"
+        "40000000005DFBBBBBBBBBBFD600000004FDCDDDDDDDDDDCDF40000006F66666666666666F70000002EFFFFFFFFFFFFF"
+        "FE200000001444444444444441000000", 'cbits)}});
+
+DefConst('kRmPic12, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000140014000000000DD0000000000000002500000FF0000052000000008F60000EE00006"
+        "F8000000002FF2000FF0001FF20000000006FC00066000CF600000000000A9016BB6109B00000000000005BFFBBFFC50"
+        "000000000000DFC647745CFD10000000000CF206FFFF602FD000000000BF204FCCCBF402FB00000009F300AECFFCEB00"
+        "3FA000009F4000DDFFFFDD0003F90000BF3000CDEFFEDC0002FB00000AF3006FBEFBF7003FB0000000AF300CFCCFD003"
+        "FB000000000AF5008DD8005FB00000000000AFFA3003AFFA000000000000027DFFFFE820000000000000000027820000"
+        "00000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmPic13, {
+    bounds: kRmBox20,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C000000000000001400140000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000000000001110000000000000000007CEFFFEA300000000000001CE976678BF60000"
+        "000000003F61122112DC0000000000000AFFDCCCEFF30000000000002F448ABA73CB0000000000001DB5200137E70000"
+        "000000001CDEFFFFFDF60000000000003F30011000BB0000000000000AFEBA9ACFFABCCA720000002F449BBA9FFDBBBC"
+        "EF8000001DB52001BD21111115F300001CDEFFFFEFD97778AFC100003F4001107E9DFFFEBAE2000006FEB99AFC100000"
+        "05F300000016ACCB9FFECBBDFFA00000", 'cbits)}});
+
+DefConst('kRmEmblems, [
+    kRmPic0, kRmPic1, kRmPic2, kRmPic3, kRmPic4, kRmPic5, kRmPic6, kRmPic7, kRmPic8, 
+    kRmPic9, kRmPic10, kRmPic11, kRmPic12, kRmPic13]);
+
+DefConst('kRmPic14, {
+    bounds: kRmBox32,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000002000200000000000000007F9400000000000000121000110000006FFFF810110001210"
+        "0AEE206EE6000006FEA5206FE601EEB00B9D307CB7000007A000007CB802D9C00B9D106BB70000088010007BB701D9B0"
+        "0BAECBECC70000077000006CCEBCFAB00BFDBACDF70465299256406FDCABDFC00BA56665D70CCD9DD9DCD07E56665AC0"
+        "0BA67776D70B5A9879A5B06E67776AC00BA67776DECFFFFFFFFFFCED67776AC00BA67776DC777777777777BD67776AC0"
+        "0BA67776D91333333333318D67776AC00BA67776D93433333333439D67776AC00BA67776D92433333333429D67776AC0"
+        "0BA67776D92433333343429D67776AC00BA67776D92433344333429D67776AC00BA67776D92437DFFD73429D67776AC0"
+        "0BA67776D9239FFCBFF9339D67776AC00BA67776D926FFFB9FFF629D67776AC00BA67776D91AFFFBAFFFB19D67776AC0"
+        "0BA67776D92CFFFBAFFFD29D67776AC00BA67776D92CFFFB9FFFD29D67776AC00BA67776D91DFFFCAFFFD29D67776AC0"
+        "0BA67776D92BBAB76BABB29D67776AC00BA67776D92BA9A66A9AB29D67776AC00BA67776D91DFFFCAFFFD29D67776AC0"
+        "0BA67776D92CFFFB9FFFD29D67776AC00BA67776D92DFFFBAFFFD29D67776AC00BB67776D92DFFFBAFFFD29E67776AC0"
+        "0BA56665D90CFFFA9FFFD08D566659B07EECCCCBFD9FFFFEDFFFF9DFCCCCCDE7AFFEEEEEFFDFFFFFFFFFFDFFEEEEEFFA", 'cbits)}});
+
+DefConst('kRmPic15, {
+    bounds: kRmBox32,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000002000200000000000000000000000000000000000001111111111111111111111110000"
+        "005FFFFFFFFFFFFFFFFFFFFFFFFFF60000FD999998899998899998899999CF1001F966667AA7667AA7667AA766668F20"
+        "01F96777CA9C77CA9C77CA9C77769F2001F967DFF43FFFF43FFFF43FFD769F2001F968FFF54FFFF54FFFF54FFF869F20"
+        "01F968FFF54FFFF54FFFF54FFF869F2001F968FFF54FFFF54FFFF54FFF869F2001F968FFF54FFFF54FFFF54FFF869F20"
+        "01F968FFF54FFFF54FFFF54FFF869F2001F967FFF43FFFF43FFFF43FFF769F2001F969FFF76FFFF76FFFF76FFF969F20"
+        "01F9ACBBBAABBBBAABBBBAABBBCA8F2001F8B7000110000110000110006B8F2001F99DFFFCCFFFFCCFFFFBBFFFD98F20"
+        "01F967FFF44FFFF44FFFF65FFF869F2001F968FFF54FFFF54FFFFEEFFF869F2001F968FFF54FFFF54FFB2772BF869F20"
+        "01F968FFF54FFFF54FFB2FF2BF869F2001F968FFF54FFFF54FFB2AA2BF869F2001F968FFF54FFFF54FFB2332BF869F20"
+        "01F968FFF54FFFF54FFFFEEEFF869F2001F968FFF54FFFF54FFFF66FFF869F2001F967DFF43FFFF43FFFF33FFD769F20"
+        "01F96777C99C77C99C77C99C77769F2001F966667BB7667BB7667BB766668F2000FC899998899998899998899998CF10"
+        "006FFFFFFFFFFFFFFFFFFFFFFFFFF6000001222222222222222222222222100000000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmPic16, {
+    bounds: kRmBox32,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000001000000000000000200020000000000000019500000000000000000000000000003FC00000000000000000"
+        "000000000003FD00000000000000000000000000001FF600000000710000000000000000007FB400000022F621000000"
+        "0000000000DEB40000019FFFD20000000000000001FCC50000000CFF200000000000000001FCC80000001D8D50000000"
+        "0000000000FDBB2000001301300000000000000000CFAC90000000000000000000000000005FBBC92000000000000000"
+        "00000000000CFABCB631016300000000000000000001EFCBBCBACFB10000000000000000000009FFDDEFF70000000000"
+        "000000000013459FFFFB40000000000000000049CEFEEDCBBCCDEFEC9400000000019EDA64334455555433469DE91000"
+        "004EA3048BEFFFFFFFFFEDB8402AF40000F603DEDCA875427BBBBCCDED405F1001F50AFAAB434578ABBBBBBAAFB05F10"
+        "004F949CDDDDDDCCCBCCCDDDC948F500000DFECBBCCDDDDEEEDDDCCBBCEFD0000009E6ACEEEEEEEEEEEEEEEECA6DA000"
+        "0005F66666DA9AADEAA9AD76666F60000001F98887D9776BB6778E78889F20000000DFCEEDEDDFDDDDFDDDDDDCFE0000"
+        "0000AE5AB6768D6666D8666675DB000000006F6AB6778D7776D8677776F7000000002F7AB6768D6776D8677767F30000"
+        "00000FAAB6768D6776D867776AF0000000000AFFFFFFFFFFFFFFFFFFFFB0000000000144444444444444444444100000", 'cbits)}});
+
+DefConst('kRmPic17, {
+    bounds: kRmBox32,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000002000200000000000000000000000000000000000000000000000007300000000000000"
+        "000000000000006EFF800000000000000000000000004DFA69FD40000000000000000000003CFB66766CF91000000000"
+        "0000000002FD767777768FE500000000000000000ED57777777766BF8000000000000000AF67777777777769F2000000"
+        "00000006F767777777777776FA0000000000002FA6777777777777769F200000000000ED67777777777777776FA00000"
+        "00000AF6777777667777777769F2000000006F76777776886667777776FA00000001FA6777776AFFFC976677769F2000"
+        "0003F7777776AFFFFFFFEB77776FA0000007F677776BFFFFFFFFFFA67769F200000BD67776CFFFFFFFFFFFC67776F700"
+        "000EA6777DFFFFFFFFFFFFF77776EA00002F8677EFFFFFFFFFFFFFF86776CD00006F6769FFFFFFFFFFFFFFFB6776AF00"
+        "00AE676BFA7DFFFFFFFFE7BF67768F2000EB676DFD0049EFFFA401FF87776F5001F9677FFF3000CFFB0009FFA6776F80"
+        "05F7768FFF912CFFFF613FFFD6776DB008F676AFFFFFFFFFFFFFFFFFF7776BE00CC676CFFFFFFFFFFFFFFFFFF96769F1"
+        "1F9676EFFDBCFBBFCBDEBCFFFC6777F44F7777FFFA04F00F50BC04FFFE6776F78F6769FFFF1BF55FC1FF1BFFFF8676EA"
+        "CD676BFFFFAFFDCFFAFFAFFFFFA676BEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF34444444444444444444444444444443", 'cbits)}});
+
+DefConst('kRmCorners, [
+    kRmPic14, kRmPic15, kRmPic16, kRmPic17]);
+
+DefConst('kRmPic18, {
+    bounds: kRmBox28,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000001C001C00000000000000168ABDEA0000000000000000000000007FCCBA9F8000000000"
+        "00000000000000CB566667F50000000000000000000000E86666768F4000000000000000166768FBBBA9776AE1000000"
+        "00000006FEEEFFFFDEEFD678E00000000000003F723278872326F95BC0000000000000AC244388783442BF6D90000000"
+        "000000BB2443887834439FCE50000000000000BB133178771331ACDF20000000000000AE9AAAC87C9AA9EA4D00000000"
+        "000000AFFFFFF87FFFFFFA0000000000000000AFFFFFF87FFFFFFA0000000000000000AFDEDDE87EDDEDFB0000000000"
+        "000000BB123278772322AB0000000000000000BB385288782582AB0000000000000000BA7FA288781CF5AC0000000000"
+        "000000BB3B52787826A2AB0000000000000000BA6F9288782AF4AB0000000000000000BA5E72887828E4AC0000000000"
+        "000000AC3C62887827C3CA00000000000000004FBF9178771BF9F4000000000000000009FFDDEFFEDDFFA00000000000"
+        "0000006FDDEEEEEEEEDDF70000000000000007FCBBBBBBBBBBBBCF700000000000003FCBBBBBBBBBBBBBBCF400000000"
+        "0000DEABBBBBBBBBBBBBBBED000000000003FBBBBBBBBBBBBBBBBBBF30000000", 'cbits)}});
+
+DefConst('kRmPic19, {
+    bounds: kRmBox28,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000001C001C000000000000268ACE80000000000000000000000000EFFEEF30000000000000"
+        "000000000008FABAF90000000000000000000000002FCBBCF1000000000000000000000000BFAABBF900000000000000"
+        "0000000004FBA3BBCF30000000000000000000000EE61028BED0000000000000000000007FBC204CBBF6000000000000"
+        "00000001FCBA485BBBCF1000000000000000222BFBCCCDCCCCBFB222000000000005FFFFFFFFFFFFFFFFFFFF60000000"
+        "0008FFFFFFFFFFFFFFFFFFFF9000000000019AAADFAAAAAAAAEDAAA91000000000000000B7000000006B000000000000"
+        "00000000E24F2002F51E0000000000000000005CFDFFECCEFFDFC500000000000000006F465446644564F60000000000"
+        "0000001E10027DD72000E100000000000000000C603774477306D0000000000000000008B0000000000A900000000000"
+        "00000003E0000000000E40000000000000000000D4000000003E00000000000000000000D8000000007E000000000000"
+        "0000002DFD00000000CFE20000000000000001EFBFD200002DFBEF100000000000000BFABBEF5005FEBBAFC000000000"
+        "00004FBBBBBDF98FDBBBBBF4000000000000AFBBBBBBBFFBBBBBBBEB00000000", 'cbits)}});
+
+DefConst('kRmPic20, {
+    bounds: kRmBox28,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000001C001C000000000000022000000000000000000000000000003FF30000000000000000"
+        "000000000005FDDF500000000000000000000000007FCBBCF8000000000000000000000009FCBBBBBFA0000000000000"
+        "00000000BFBBBBBBBBFC1000000000000000002DFBBCDEEDCBBFE20000000000000003FEBBDFFFFFFEBAEF3000000000"
+        "00000CFABEFFFFFFFFEBAFD00000000000000DDBDFFFFFFFFFFDBDE00000000000001FCBFFFFFFFFFFFFBCF100000000"
+        "00002FBCFFFFFFFFFFFFCBF20000000000003FBEF8CFFFD4554EEAF40000000000005FAEF0003EF0000FEAF600000000"
+        "00007FADF9666FF8669FEAF80000000000009FADFFFFFFFFFFFFDAFA000000000000BEBBFFEEEEEEEEFFCBEC00000000"
+        "0000DDBBFB67666676BFBBDD000000000000ECBBDE67777776EDBBCF100000000001FCBBBF77777777FCBBBF20000000"
+        "0003FBBBBFA677776AFBBBBF300000000005FBBBBCFD8667CFCBBBBF500000000007FBBBBBBEFBAFEBBBBBBF70000000"
+        "0009FBBBBBBBCFFCABBBBBBF90000000000BEBBBBBBBF65FBBBBBBBEB0000000000CDABBBBBBF33FBBBBBBBDD0000000"
+        "000EDCCCCCCCDFFDCCCCCCCDF0000000001DFFFFFFFFFFFFFFFFFFFFE1000000", 'cbits)}});
+
+DefConst('kRmPic21, {
+    bounds: kRmBox28,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000001C001C0000000000000000000000000000000008400000000000000000000004800000"
+        "0DF4000000049CC9400000003FD000000C9F400002DEB88BED300004E9C000000D43FCA76FA3222239F67ACF44D00000"
+        "0C50268CF7234444327FC86205C000000D400009B2433333342AA00004D000000BD6202F434444444434F2016DC00000"
+        "016BEBAC133333333331BAAEC7100000000018FECCCCCCCCCCCCEF9200000000000002FFFFFFFFFFFFFFFF3000000000"
+        "000002CDFCBBCCCCBBCFDC300000000000000005C0230000320B60000000000000000008A0CE1AA2EC0A900000000000"
+        "000001DFFEFFE87EFFEFFD1000000000000001FDCDB6D00C6BDCDF2000000000000000ECBC60C98C05CBCE1000000000"
+        "000000DDBC91088019CBDE0000000000000000CDBBCA6225ACBBDD0000000000000000BEBBBBCCCCBBBBEC0000000000"
+        "000000AEBBBCCCCCCBBBEB00000000000000007FABB877778BBAF80000000000000001CFCBC633336CBCFC1000000000"
+        "00000DD9FBBCBBBBCBBFADE1000000000000AE66DFBA2222ABFD66EB000000000004F7777FDAAAAAADF7776F40000000"
+        "000BC67769FCCCCCCF96776BC0000000000E867776BFFFFFFC677768E1000000", 'cbits)}});
+
+DefConst('kRmPic22, {
+    bounds: kRmBox28,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000001C001C0000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000000000000000002699720000000000000000000000001AFDBBDFA10000000000000"
+        "100000006FC519A14CF7000000010000E9000009FA235FF532AF9000008E00005FD4005FD343CFFC343DF6003DF60000"
+        "0AFE90DF7225FFFF5226FD08EFB0000001E5CEFFEEEEFFFFEEEEFFEC5F200000006E07FFFBCEEFFEECBFFF80D8000000"
+        "000D903DC0000AA0000BE308E00000000002F30AB0110000110AA02F3000000000007E0EA0BE0000EB09E0D900000000"
+        "00000D9FB0560000650BF8E000000000000003FFD0000000000DFF4000000000000003F8E4010000104E8F3000000000"
+        "000004E29E07D55C70D91E5000000000000002E43EA06BB60AE33E3000000000000000E724EC3003CE426E0000000000"
+        "0000006F3229FFFF9223F700000000000000000AD7BCEFFECB7DA0000000000000000002FFCA8778ACFF300000000000"
+        "0000007FB7666776666AF70000000000000007F86777777777768F700000000000003F8677777777777767F400000000"
+        "0000DB6777777777777776AD000000000003F777777777777777776F40000000", 'cbits)}});
+
+DefConst('kRmPic23, {
+    bounds: kRmBox28,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000010000000000000001C001C00000000007B0000B8000000000000000000200000EF6005FE10000100000000"
+        "0000DC1007FCF21FCF7001BD000000000000AFE40FDAFCCFADF04EFB0000000000008FDFDFBBBFFBBBFDFDF800000000"
+        "00005FACFCBBBBBBBBCFCAF50000000000002FCBBBBBBBBBBBBBBBF30000000000000ECBBBBBBBBBBBBBBCF000000000"
+        "00000CFFFFFFFFFFFFFFFFC000000000000002BD443344443344DB2000000000000000D40175000057103E0000000000"
+        "000003E02FFFA00AFFF20E3000000000000004D08FFFF21FFFF90D5000000000000003E09FFFF22FFFFA0E3000000000"
+        "000000E23FFFD00DFFF42F10000000000000009C05DB2002BD60B900000000000000001E651009900156E10000000000"
+        "00000005FE103FF301DF5000000000000000000DEF40122204FED000000000000000007FAF54123055FAF70000000000"
+        "000001FCAF4A1670A3FBCF200000000000000AFBBF7B5894B7FBBFB00000000000004FBBBDFFFFFFFFDBBBF400000000"
+        "0000EEBBBBBBBBBBBBBBBBDE000000000007FBBBBBBBBBBBBBBBBBBF80000000002FCBBBBBBBBBBBBBBBBBBCF2000000"
+        "00BFBCCCCCCCCCCCCCCCCCCBFC00000002FFFFFFFFFFFFFFFFFFFFFFFF200000", 'cbits)}});
+
+DefConst('kRmFaces, [
+    kRmPic18, kRmPic19, kRmPic20, kRmPic21, kRmPic22, kRmPic23]);
+
+DefConst('kRmPic24, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "0000000000180000000000000030003000000000000000000000000000001234689C9000000000000000000000000000"
+        "0000000007CDEFFFFFFFF800000000000000000000000000000000001EFDCBA98766CF60000000000000000000000000"
+        "000000003FA5555566666DF4000000000000000000000000000000007F866666666667EE200000000000000000000000"
+        "00000000BF6666666666668FD1000000000000000000000000000000ED56666666666659FB0000000000000000000000"
+        "11111114FB67666666666665AF900000000000000000006CEEEFFEEEFFFFFFFFDCB666666EC000000000000000002CFF"
+        "DDDDDDFFFFDDDDDDFFF956667F900000000000000000CFB4333323E54F4233334AFE66658F600000000000000006FB23"
+        "333334F21F43333332AFC565AF30000000000000000CF433333334F32F433333334EF966CF10000000000000001ED333"
+        "333334F32F433333333CFE66EC00000000000000001FD333333334F32F433333332CFFB6F900000000000000001FD333"
+        "333334F32F433333333CEBFBF600000000000000001FD233333334F32F423333332CF3DFF300000000000000001ED344"
+        "444445F32F534444443CF05FF100000000000000001EFEEEEEEEEEF32FEEEEEEEEEFF2098000000000000000001EFFFF"
+        "FFFFFFF32FFFFFFFFFFFF2000000000000000000001EFFFFFFFFFFF32FFFFFFFFFFFF2000000000000000000001EFFFF"
+        "FFFFFFF32FFFFFFFFFFFF2000000000000000000001EFFFFFFFFFFF32FFFFFFFFFFFE2000000000000000000001EEAAA"
+        "AAAAAAF32FAAAAAAAA9EF2000000000000000000001FD222222223F32F422222222CF1000000000000000000001FD333"
+        "333334F32F533333333CF1000000000000000000001FD334633334F32F433346333CF1000000000000000000001FD24D"
+        "FB3334F32F4334DFB32CF1000000000000000000001FD26FFF4334F32F4326FFF42CF1000000000000000000001FD33B"
+        "EA3334F32F4333BEA33CF1000000000000000000001FD324733334F32F433247333CF1000000000000000000001FD24D"
+        "FB3334F32F4334DFB32CF1000000000000000000001FD26FFF4334F32F4326FFF42CF1000000000000000000001FD33B"
+        "EA3334F32F4333BEA33CF2000000000000000000001ED324733334F32F433247333CF1000000000000000000000CF43D"
+        "FB3334F32F4334DFC34ED00000000000000000000007FA5FFF4334F21F4336FFF39F800000000000000000000001DFAC"
+        "E92323F54F4233BEA9FD1000000000000000000000001DFEDCCCCCFFFFCCCCCDEFD20000000000000000000000007EFE"
+        "FFFFFFFFFFFFFFFFEFE800000000000000000000001BFEBAAAAAAABBBBAAAAAAABEFB100000000000000000001CFCAAA"
+        "AAAAAAAAAAAAAAAAAAACFD2000000000000000000BFCAAAAAAAAAAAAAAAAAAAAAAAABFC100000000000000008FCAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAACF90000000000000003FDAAAAAAAAAAAAAAAAAAAAAAAAAAAADF400000000000000BFAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAFC00000000000003FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADF30000000000007FBAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAABF8000000", 'cbits)}});
+
+DefConst('kRmPic25, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000001800000000000000300030000000000000000000000000124579B900000000000000000000000000000000"
+        "000007CDEFFFFFFA0000000000000000000000000000000000003FFEDCCBAEE200000000000000000000000000000000"
+        "0000BFA9AAA9BF70000000000000000000000000000000000005FCAAAAAAFD0000000000000000000000000000000000"
+        "001DEAAAAAADF40000000000000000000000000000000000008FBAAAAAADF40000000000000000000000000000000000"
+        "02FEAA99AAAAFD00000000000000000000000000000000000BFA9B65BAAACF7000000000000000000000000000000000"
+        "4FDABB22BBBAAEF200000000000000000000000000000000DFA65500556AABFB00000000000000000000000000000007"
+        "FCA70000007AAADF5000000000000000000000000000002EEAAB910019BAAAAEE10000000000000000000000000000AF"
+        "BAAA900009AAAAABF90000000000000000000000000004FDAAAB618816BAAAAADF300000000000000000000000000CFA"
+        "AAAA79BB97AAAAAAAFC00000000000000000000011117FCAAAAABBAABBAAAAAAACF71111000000000000004DEEEEFFFF"
+        "FFFFFFFFFFFFFFFFFFFFEEEED5000000000000DFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE100000000001EFFFFFFFFF"
+        "FFFFFFFFFFFFFFFFFFFFFFFFFF200000000000AFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFB00000000000017888898AF"
+        "C89888888888898CFA89888871000000000000000000006F3000000000000002F70000000000000000000000000000CE"
+        "0001000000001000DC0000000000000000000000000000EB008E80000008E800AF1000000000000000000000000000FA"
+        "00EFF100000EFF108F10000000000000000000000008BCFECCFFFCCCCCCFFFCCEFCB80000000000000000000000BFEDD"
+        "DDDDDDEEEEEDDDDDDDDFC00000000000000000000005F4000000000000000000003F600000000000000000000002F900"
+        "0000005BC5000000008F200000000000000000000000DD0000038EFFFFE9300000DD0000000000000000000000008F20"
+        "026996422469972002F90000000000000000000000004F70011000000000011006F40000000000000000000000001EB0"
+        "00000000000000000AF10000000000000000000000000AF100000000000000001EB000000000000000000000000006F4"
+        "00000000000000004F7000000000000000000000000002F900000000000000008F2000000000000000000000000000CD"
+        "0000000000000000DD0000000000000000000000000000AF3000000000000002FB000000000000000000000000002BFF"
+        "7000000000000006FFC2000000000000000000000003EFCFC00000000000000BFCFE40000000000000000000003EFB9D"
+        "FC200000000002BFD9BFF400000000000000000001DFBAAACFE5000000005EFCAAABFE2000000000000000000AFBAAAA"
+        "ABEF90000008FFBAAAAABFB000000000000000004FDAAAAAAAADFC2002BFDAAAAAAAACF50000000000000000CFAAAAAA"
+        "AAAACFE54EFCAAAAAAAAAAFD0000000000000003FDAAAAAAAAAAABEFFFBAAAAAAAAAAACF4000000000000008FBAAAAAA"
+        "AAAAAAADDAAAAAAAAAAAAAAF90000000", 'cbits)}});
+
+DefConst('kRmPic26, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000018000000000000003000300000000000000000000000000000000000000000000000000000000000000000"
+        "000000089000000000000000000000000000000000000000000000AFFA10000000000000000000000000000000000000"
+        "00001BFCCFC20000000000000000000000000000000000000003DFCAACFD300000000000000000000000000000000000"
+        "004EFBAAAABFE5000000000000000000000000000000000006FFBAAAAAABEF7000000000000000000000000000000000"
+        "8FEAAAAAAAAAAEF80000000000000000000000000000000AFDAAAAAAAAAAAADFA10000000000000000000000000001BF"
+        "DAAAAAAAAAAAAAACFC200000000000000000000000003DFCAAAAAAAAAAAAAAAACFD3000000000000000000000004EFBA"
+        "AAAACDEFFEDCAAAAABFE50000000000000000000006FFBAAAABEFFFFFFFFECAAAABEF700000000000000000008FEAAAA"
+        "ADFFFFFFFFFFFFDAAAAAEF8000000000000000000DEAAAAADFFFFFFFFFFFFFFDAAAAAEE000000000000000001EDAAAAC"
+        "FFFFFFFFFFFFFFFFCAAAADF200000000000000002FDAAABFFFFFFFFFFFFFFFFFFBAAACF300000000000000004FCAAADF"
+        "FFFFFFFFFFFFFFFFFDAAACF500000000000000005FBAABFFFFFFFFFFFFFFFFFFFFBAABF600000000000000007FBAACFF"
+        "FFFFFFFFFFFFFFFFFFCAAAF800000000000000009FAAADFFFFFFFFFFFEEEEEEEEFEAAAFA0000000000000000BFAAAEF5"
+        "6ADFFFFFF31111113FFAAAFC0000000000000000DFAAAEF500036ADFF50000004FFAAAED0000000000000001EEAAAEF9"
+        "0000003FF90000008FFBAADF1000000000000002FDAAAEFD111111AFFD111111CFFAAACF3000000000000003FCAAAEFF"
+        "EDDDDDFFFFEDDDDDFFEAAACF4000000000000005FBAAADFFFFFFFFFFFFFFFFFFFFEAAABF6000000000000007FBAAACFF"
+        "FFFFFFFFFFFFFFFFFFCAAABF8000000000000009FAAAABFFDDDDDDDDDDDDDDDDFFBAAAAFA00000000000000AFAAAAADF"
+        "7566666666666656FEAAAAAFB00000000000000CFAAAAABF9566666666666669FBAAAAAED00000000000000EEAAAAAAF"
+        "C56666666666665BFAAAAAAEE10000000000002FDAAAAAADE66666666666666DEAAAAAADF20000000000003FCAAAAAAC"
+        "F76666666666667FCAAAAAACF40000000000005FCAAAAAABF95666666666658FBAAAAAABF50000000000006FBAAAAAAA"
+        "FD656666666656CFAAAAAAABF70000000000008FAAAAAAAACFE9666666669EFCAAAAAAAAF9000000000000AFAAAAAAAA"
+        "AADFD856658DFDBAAAAAAAAAFB000000000000CFAAAAAAAAAAABEFC77CFEBAAAAAAAAAAAFD000000000000DEAAAAAAAA"
+        "AAAAACEEEFCAAAAAAAAAAAAAEE100000000001FDAAAAAAAAAAAAAADFFDAAAAAAAAAAAAAADF200000000003FCAAAAAAAA"
+        "AAAAADF77EDAAAAAAAAAAAAACF300000000004FCAAAAAAAAAAAAAF7006FAAAAAAAAAAAAABF500000000006FBAAAAAAAA"
+        "AAAAAF7006FAAAAAAAAAAAAABF700000000008FBAAAAAAAAAAAAADE66EEAAAAAAAAAAAAAAF900000000009FAAAAAAAAA"
+        "AAAAAADFFDAAAAAAAAAAAAAAAFA0000000000CFEEEEEEEEEEEEEEEEFFEEEEEEEEEEEEEEEEFD00000000008DDDDDDDDDD"
+        "DDDDDDDDDDDDDDDDDDDDDDDDDD800000", 'cbits)}});
+
+DefConst('kRmPic27, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000018000000000000003000300000000000000000000000000000000000000000000000000000000000000000"
+        "0000000000000000000000000000000000890000000000000000000000000000000000000000980000DF800000000000"
+        "0000000110000000000000000008FD0000CFF9000000000000027BEFFEB7300000000000008FFC0000DC8F8000000000"
+        "02AFFECBBCEFFA300000000008F9CD0000DD08F8000000006FFB63222235AFF7000000008F90CD0000DD009FB8642108"
+        "FD522333333225CF9113479CF900DD0000DD0008EFFFFECFB32333333333323BFDEFFFFD8000DD0000DD000002357CFB"
+        "3333333333333332BFC753100000DD0000DD000000000DE333333333333333333DD000000000DD0000DC000000008F72"
+        "333333333333333326F900000000CD0000DE51000001ED33333333333333333332CE10000004ED00008EFFA51004F823"
+        "3333333333333333327F500049EFE80000015AEFFA59F4233333333333333333334FA49EFFB6200000000015AEFFD444"
+        "4444444444444444444DFFFB610000000000000001EFFEEEEEEEEEEEEEEEEEEEEEEFFF30000000000000000001EFFFFF"
+        "FFFFFFFFFFFFFFFFFFFFFE10000000000000000001EFFFFFFFFFFFFFFFFFFFFFFFFFFF20000000000000000001EFEFFF"
+        "FFFFFFFFFFFFFFFFFFFEFE20000000000000000000222AF322112222222211222FB22200000000000000000000000DD0"
+        "00330000000033000CE00000000000000000000000001FA003FF30011003FF3009F10000000000000000000000000F90"
+        "02EE21AEFA12EE2008F100000000000000000000008BBFEBBBEEBDE77EEBEEBBBEFBB800000000000000000000CFFEFF"
+        "FFFEEF3002FEEFFFFFEFFD00000000000000000000AFAAAAAAA27E0000D819AAAAAAFB000000000000000000009FAAAA"
+        "AA306F2001F703AAAAAAFA000000000000000000008FAAAAA9101CE66DD1009AAAAAF9000000000000000000007FBAAA"
+        "AA3002BFFB2002AAAAABF8000000000000000000005FBAAAAA920001100029AAAAABF6000000000000000000004FCAAA"
+        "AAAA63100136AAAAAAABF5000000000000000000003FCAAAAAAABAA99AABAAAAAAACF4000000000000000000002FDAAA"
+        "AAAAAAAAAAAAAAAAAAACF3000000000000000000001FDAAAAAAAAAAAAAAAAAAAAAADF2000000000000000000000EEAAA"
+        "AAAAAAAAAAAAAAAAAAADE1000000000000000000000DEAAAAAAAABAAAABAAAAAAAAEE00000000000000000000009FBAA"
+        "AAA5222222225AAAAABFA0000000000000000000004DFFAAAAA4111111114AAAAAEFE500000000000000000005FEAFEA"
+        "AAAAAAAAAAAAAAAAADFAEF5000000000000000004FE75BFCAAAAAABBBBAAAAAACFC57DF50000000000000002EE7666DF"
+        "BAAA52222225AAAAFE6666EF300000000000000BF856668FEAAA41111114AAAEF866667FC00000000000005FA566665A"
+        "FDAAAAAAAAAAAACFB566665AF6000000000000CE66666666DFBAAAAAAAAAABFD66666666ED000000000003FB56666666"
+        "7FEAAAAAAAAAAEF766666665AF400000000008F76666666659FFEEEEEEEEEFA5666666667F90000000000BF666666666"
+        "66BEEEEEEEEEEC66666666666EC00000", 'cbits)}});
+
+DefConst('kRmPic28, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000018000000000000003000300000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "00000001100000000000000000000000000000000000000000027BDFFEB7200000000000000000000000000000000000"
+        "02AFFECBBCEFFA20000000000000000000000000000000016EFB63266135AFF61000000000000000000000000000005D"
+        "FD62233DE33225DFD60000000000000099100000000008FFC323328FF923323CFF90000000000099AFD4000000008FFD"
+        "333334EFFE433333DFF9000000003CFB1DFF91000005FFF623332AFFFFA233325FFF60000007FFE205FFFD30001DFFB2"
+        "33335FFFFFF523332AFFE10002BFFF6000AF9EF7005FDF623332BFFFFFFC233325FDF6006FF9FC00001EC2BFC2AEDE54"
+        "4444CFFFFFFD444444EDEB1AFC2BF2000005F807FFEDEFFFFEEEEFFFFFFEEEEFFFFECEEF806F70000000BF303CFEEFFF"
+        "FFFFFFFFFFFFFFFFFFFEDFD402FC000000002EC0008FFDF5345789DFFD9876434FDEF9100BF30000000006F80004DFD0"
+        "0000001EF20000000DFE50006F800000000000BF30001FB000000006700000000BF20001ED0000000000002FC0003FA0"
+        "000000000000000009F3000AF400000000000007F7007F9001AA10000001AA1008F7005F9000000000000000CF20BFA0"
+        "04FF40000004FF4009FB01ED10000000000000003FB0EFB001AA10000001AA100AFE09F5000000000000000008F9FFD0"
+        "00000000000000000CFF8FA0000000000000000001EFECF300000000000000002FDEFF20000000000000000001EFE6F7"
+        "00000000000000006F7EFE20000000000000000001EE92ED0000000000000000CE39EF20000000000000000001FB228F"
+        "6003C400003C4005F922AF10000000000000000001FB233DE202DFB77BFD301EE332AF10000000000000000000EC2326"
+        "FC1018DFFE8100BF6232CE00000000000000000000BF33328FC2000110001BF82333EC000000000000000000006F7233"
+        "28FE71000016EF823327F6000000000000000000001ED333326DFFB99BEFE623333DE10000000000000000000005FA23"
+        "33226BFFFFB7223332AF6000000000000000000000009FA32469BDEFFFDB97423AFA00000000000000000000000008FD"
+        "AEFFFECCCCDFFFFBCF9000000000000000000000000003DFFD976655556679CFFE300000000000000000000000008FFB"
+        "7556666666666557BFF800000000000000000000001BFD75666666666666666657CFB100000000000000000001CFA666"
+        "6666666666666666665AFD2000000000000000000BF95666666666666666666666659FC100000000000000008FA56666"
+        "6666666666666666666659F90000000000000003FC5666666666666666666666666665CF400000000000000BF7666666"
+        "66666666666666666666666FC00000000000003FB566666666666666666666666666665BF30000000000007F86666666"
+        "666666666666666666666667F8000000", 'cbits)}});
+
+DefConst('kRmPic29, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000018000000000000003000300000000000000000009900000000990000000000000000000000000000000000"
+        "02FF60000005FF30000000000000000000000000000000000AFEE200002EFFA000000000000000000000000891000000"
+        "2FDBFC0000BFBDF300000019800000000000000CFD4000009FB9CF8007FD9BFA000003CFC000000000000008FFF70002"
+        "FEAAAEF32FEAAADF30007FFF9000000000000006FCEFB20AFBAAABFDDFBAAABFA02BFECF7000000000000003FCACFE7F"
+        "EAAAAACFFCAAAAADF7EFDACF4000000000000001EEAABFFFBAAAAAADDAAAAAABFFFBAADF2000000000000000CFAAAADD"
+        "AAAAAAAAAAAAAAAADDAAAAED0000000000000000AFAAAAAAAAAAAAAAAAAAAAAAAAAAAAFB00000000000000007FBAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAABF800000000000000004FCAAAAAAAAAAAAAAAAAAAAAAAAAABF500000000000000002FD9AAAA"
+        "AAAAAAAAAAAAAAAAAAAA9CF300000000000000000EFEEEFFFFFFFFFFFFFFFFFFFFEEEFF1000000000000000008CDFDCC"
+        "CCCCCCCCCCCCCCCCCCDFEC800000000000000000000CE1000000000000000000001EC0000000000000000000004F8000"
+        "00100000000001000006F4000000000000000000009F20006CEC60000006CEC60001FA00000000000000000000DD0006"
+        "FFFFF700006FFFFF7000CD00000000000000000000EA002FFFFFFF2002FFFFFFF2009F10000000000000000001FA006F"
+        "FFFFFF7006FFFFFFF7008F20000000000000000000FA008FFFFFFF8008FFFFFFF9009F10000000000000000000DD006F"
+        "FFFFFF7006FFFFFFF700CE000000000000000000009F202FFFFFFF3002FFFFFFF301FA000000000000000000004F7007"
+        "FFFFF800007FFFFF8006F5000000000000000000000DE1006DED70000006DED6000DD00000000000000000000004F900"
+        "3120000560000213009F5000000000000000000000009F70D200001DE100001D06FA0000000000000000000000000BF9"
+        "D100008FF900001C9FC00000000000000000000000000CFFE10003EEEE40001DFFD10000000000000000000000008FCC"
+        "F80001222210008FCBF9000000000000000000000002FEAAFA0000000000009FA9DF30000000000000000000000BFBAA"
+        "FA0550055005509FAAAFC0000000000000000000005FDAAAFA0BB00AB00AB09FAAACF600000000000000000001DEAAAA"
+        "FA0AA009A009B09FAAAAEE10000000000000000008FBAAAAF909A009A009A08FAAAABF9000000000000000002FEAAAAA"
+        "FD8DD88DD88DD8DFAAAAADF30000000000000000BFBAAAAACFFFFFFFFFFFFFFCAAAAAAFC0000000000000005FCAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAACF600000000000001EEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEE10000000000008FBAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAABF9000000000003FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADF30000000000BFAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAAAFC0000000006FCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACF700000001EEAAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAEE1000000AFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEFFA0000008DDDDDDDDDDDD"
+        "DDDDDDDDDDDDDDDDDDDDDDDDDDDD9000", 'cbits)}});
+
+DefConst('kRmPic30, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000018000000000000003000300000000000000000000000000000000000000000000000000000000111111111"
+        "11111111111111111111111110000000000002AEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEA30000000002EFFFFFFFFFF"
+        "FFFFFFFFFFFFFFFFFFFFFFFFFFE300000000AFC7777777777777777777777777777777777BFB00000001EF7566666666"
+        "66666666666666666666666656FE10000001EF666666666666666666666666666666666666EF20000001EF7566666666"
+        "66666666666666666666666666FE10000000BFB6666666666666666666666666666666666BFB000000003EFFEEEEEEEE"
+        "EEEEEEEEEEEEEEEEEEEEEEEEFFF30000000003BEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEB300000000000012EE22222"
+        "222222222222222222222EF310000000000000001EE10000000000000000000000000DF100000000000000001EE10000"
+        "000000000000000000001EF200000000000000001EE10000000000000000000000000EF200000000000000001EE10023"
+        "222222222222222232000EF200000000000000001EE102FFFFFFFFFFFFFFFFFFFF201EF200000000000000001EE102EF"
+        "FFFFFFFFFFFFFFFFFE201EF200000000000000001EE10024444444444444444442000EF200000000000000001EE10000"
+        "000000000000000000000EF200000000000000001EE10000000000000000000000000EF200000000000000001EE10023"
+        "222222222222222232000EF200000000000000001EE102FFFFFFFFFFFFFFFFFFFF201EF200000000000000001EE102EF"
+        "FFFFFFFFFFFFFFFFFE201EF200000000000000001EE10024444444444444444442000EF200000000000000001EE10000"
+        "000000000000000000000EF200000000000000001EE10000000000000000000000000EF200000000000000001EE10023"
+        "222222223200000000000EF200000000000000001EE102FFFFFFFFFFFF20000000000EF200000000000000001EE102EF"
+        "FFFFFFFFFE20000000000EF200000000000000001EE10024444444444200000000000EF200000000000000001EE10000"
+        "000000000000000000000EF200000000000000001EE10000000000000000000000000EF200000000000000001EE10000"
+        "000000000000000000000EF200000000000000001EE10000000000000000000000000EF200000000000000001EE10000"
+        "000000000000000000000EF100000000000000012EE21111111111111111111111111EF210000000000002ADEFFEEEEE"
+        "EEEEEEEEEEEEEEEEEEEEEFFEEA30000000002EFFFEEFFFFFFFFFFFFFFFFFFFFFFFFFFEEFFFE300000000AFC777777777"
+        "7777777777777777777777777BFB00000001EF756666666666666666666666666666666656FE10000001EF6666666666"
+        "66666666666666666666666666EF20000001EF756666666666666666666666666666666666FE10000000BFB666666666"
+        "6666666666666666666666666BFB000000003EFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEFFF30000000003BEFFFFFFFF"
+        "FFFFFFFFFFFFFFFFFFFFFFFFEB3000000000000122222222222222222222222222222222100000000000000000000000"
+        "00000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmPic31, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000018000000000000003000300000000000000000000000067000000000000000000000000000000000000000"
+        "0000005FF6000000000000000000000000000000000000000000008FF800000000000000000000000000000000000000"
+        "0000007FF7000000000000000000000000000006600000000000007FF700000000000006600000000000006FF7000000"
+        "0000007FF70000000000007FF70000000000006FFE2000000000007FF7000000000002EFF70000000000000CFFB00000"
+        "0000007FF700000000000BFFC000000000000003FFF700000000008FF800000000007FFF30000000000000007FFE2000"
+        "0000006FF70000000002EFF700000000000000000CFFB0000000000770000000000BFFC0000000000000000003FFF700"
+        "0000000000000000006FFF300000000000000000007FF7000000000110000000006FF800000000000000000000077000"
+        "0000048DE9410000000770000000000000000000000000000048DFFFFFFD941000000000000000000000000000000004"
+        "8DFFFEA559DFFFD9410000000000000000000000000148DFFFEA510000159DFFFD9410000000000000000000001DFFFE"
+        "A510000110000159DFFFD200000000000000000001CFEA51000039CEED940000159EFD1000000000000000000BFE4000"
+        "0019FFFDDEFFA1000003EFC10000000000000000AFF4000001CFDBAAAAADFD2000004EFB0000000000000009FF500000"
+        "0BFCAAAAAAAABFC1000005FF900000000000007FF70000007FCAAAAAAAAAACF80000006FF8000000000006FF80000001"
+        "EEAAAADEFDAAAAEF20000007FF70000000005FF900000006FBAAAEFFFFEAAABF700000008FF600000004FFA00000000B"
+        "FAAACFFFFFFDAAAFC000000009FF5000003EFB000000000DEAAAEFFFFFFEAAAEE100000000BFE40002EFC1000000001E"
+        "DAAAFFFFFFFFAAADF1000000001CFE301DFD10000000001EDAAAFFFFFFFFAAADF20000000001CFD11DFD20000000000D"
+        "EAAAEFFFFFFEAAAEE10000000002CFD102DFD2000000000BFAAACFFFFFFDAAAFC0000000002DFE30002DFD2000000007"
+        "FBAAAEFFFFEAAABF8000000002DFE3000002DFD200000001FEAAAADFFDAAAADF200000002DFE300000002DFD20000000"
+        "8FCAAAAAAAAAACF900000002DFE30000000002DFD20000001CFBAAAAAAAABFD10000002DFE3000000000002DFD200000"
+        "02DFDAAAAAACFD20000002DFE300000000000002DFD20000001AFFEDDEFFB20000002DFE30000000000000002DFD2000"
+        "00004ADFFDA400000002DFE3000000000000000002DFE9410000000110000000048DFE300000000000000000002DFFFD"
+        "9410000000000048DFFFD3000000000000000000000159DFFFD9410000048DFFFEA51000000000000000000000000015"
+        "9DFFFD9448DFFFEA510000000000000000000000000000000159DFFFFFFEA51000000000000000000000000000000000"
+        "0000159EE951000000000000000000000000000000000000000000011000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmPic32, {
+    bounds: kRmBox48,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "0000000000180000000000000030003000000000000000000000000147B800009A000000000000000000000000000000"
+        "000259CFFFFB0000BFB100000000000000000000000000248BEFFFEAAEF600005FFD3000000000000000000000008DFF"
+        "FEC96424DFE200001EEFF60000000000000000000007FDA75322325EEFB000000AFAEFA41000000000000000006FC322"
+        "333334ECEF60000005FBADFFD94100000000000005FD333333334EBCDF20000001EEAAACEFFD8000000000004FE43333"
+        "3333EAC8DC00000002EEAAA9AACEF30000000002EE523333333E9BA5F600000009FBAA614A9AFA000000002DF6233333"
+        "33DA8D2BF10000002FEAAA2009AADF30000001CF723333333DA6E42AF60000009FBAAA726AAABFA000000BF823333332"
+        "CB3E6233CF300002FEAAAAAABAAAADF30000AF923333332CC2D823334ED1000AFBAAAAAA9AAAAAFB0008FA23333332BD"
+        "2BB2333326FA000CFAAAAADEDCBAACF9000ED33333332BD28D333333329F7009FAAAAAEFFFFFFF90001FA2333332AE26"
+        "E4333333332BF508FBAAAADF3368B900003F8233332AE33E623333333333DE15FBAAAACF20000000005F6233329E42D9"
+        "2333333333335FB4FCAAAACF40000000008F533329E41BB233333333333319FCFDAAAABF6000000000AF43328E418D33"
+        "333333333325BFF9EEAAAABF7000000000DD3328FCB9E5223333333325BFF943EEAAAAAF9000000001FB227FEFFFFEB7"
+        "43223325AFFA68DFFDAAAAAFB000000002FA17FFF7148CFFFD9635AFFEBCFFEC77BAAAAFC000000004F75FFD40000025"
+        "9DFFFFFFFFFECAA824AAAAAFB000000007F8EFA1000000000036ABEFECAAAA93336BAACF5000000009FFF70000000000"
+        "00003CFCAAAAAA433339AAED000000000CFD4000000000000007FFBAAAAAA5333335ABF70000000008A1000000000000"
+        "019FEAAAAAAA62333335AEF20000000000000000000000002CFCAAAAAAA93333335ABFA0000000000000000000000005"
+        "EFBAAAAAAAB6333334AACF4000000000000000000000008FEBAAAAAAAAA4333339AAFC000000000000000000000005FD"
+        "AAAAAAAAAA8333338BABF600000000000000000000002EEAAAAAAAAAAA533337BAAEE10000000000000000000001CFBA"
+        "AAAAAAAAA933326BAABF90000000000000000000000AFBAAAAAAAAAAB72358AAABEF30000000000000000000007FCAAA"
+        "AAAAAAAAA679BAAEFFF90000000000000000000004FEAAAAAAAAAAAAAABAAADFCCE1000000000000000000001EEAAAAA"
+        "AAAAAAAAAAAADFFFBAF200000000000000000000BFBAAAAADEDCCBAEFFEFFA4EBBF20000000000009BBBBBBCFCAAAACF"
+        "FDEFFFFFCBFA300EBBF20000000000009FFFFFFFDAAACFFB3012458FBAE1001EBBF200000000000003AFFBAAAABEFC50"
+        "0000000EBBF2001EBBF20000000000000005CFEBBEFD60000000001EBBF2001EBBF2000000000000000007EFFE810000"
+        "0000001EBAE2001EBAE200000000000000000019A20000000000001FCBF2001FCBF20000000000000000000000000000"
+        "0000000BFFC1000BFFC10000000000000000000000000000000000002200000022000000000000000000000000000000"
+        "00000000000000000000000000000000", 'cbits)}});
+
+DefConst('kRmBigs, [
+    kRmPic24, kRmPic25, kRmPic26, kRmPic27, kRmPic28, kRmPic29, kRmPic30, kRmPic31, kRmPic32]);
+
+DefConst('kRmPic33, {
+    bounds: kRmBox24,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000C00000000000000180018000000000269CD00C50000000000006ACDB9FB00BF700000000009E7532BF500"
+        "4FFC720000007E3233BDE1001FBDEF700006F3333ACAA0008FB25DF1004F4333AC65E101ECB79AE903F5333AA9329C07"
+        "FABEECEF09A243A8A3342C84FBBFACD30B733A8A533343C9EBBF20000C629876244334BEEBBF40001D39FDE753249ECA"
+        "FBBF60003C9F736BDDAFFFED7BBF70005FE4000013CFDCB528CF20006B10000008EBBC7334EB000000000002CFBBCA33"
+        "39F400000000001EEABBC7338DD00000000000CEABBBB438BF700000000009FABBBC969CEE10000000006FBBBBBBCCFF"
+        "F80000007767FBBEFEFFFF79F80000008FFECDF9223AE908F8000000019EFB200008F908F9000000000440000007F807"
+        "F7000000000000000000200020000000", 'cbits)}});
+
+DefConst('kRmDragons, [
+    kRmPic33]);
+
+DefConst('kRmPic34, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FD979DF8000000AE5000005EA00008E235100553E800"
+        "2F50BF31BF805F207D00BF4BF7000D70A900BFDF700009A0B700BFFD100007B0A900BFBFC10009A07D00BF48FC100D70"
+        "2F50BF308FC15F2008E235100455E80000AE5000005EA0000008FD979DF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic35, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FD979DF8000000AE5000005EA00008F700252007F800"
+        "2FEF209FA02FEF207D8F60DED05F8D70A94F92F8F29F49A0B71FD5F1F5CF17B0A90CFAC0CAFC09A07D08FF808FF90D70"
+        "2F55FF505FF55F2008E355101553E80000AE5000005EA0000008FD979DF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic36, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FD979DF8000000AE5000005EA00008E235553002E800"
+        "2F508FFFFD105F207D008F71CF500D70A9008F60BF4009A0B7008FEEF70007B0A9008FA9FC0009A07D008F60AF600D70"
+        "2F508F603FD05F2008E235200453E80000AE5000005EA0000008FD979DF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic37, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FD979DF8000000AE5000005EA00008E245542002E800"
+        "2F50DFFFFB205F207D00DF33AFC00D70A900DF200DF309A0B700DF200BF407B0A900DF200DF309A07D00DF33AFC00D70"
+        "2F50DFFFFB205F2008E245542002E80000AE5000005EA0000008FD979DF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic38, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FD979DF8000000AE5000005EA00008E205555512E800"
+        "2F502FFFFF305F207D002FD222000D70A9002FE6660009A0B7002FFFFF0007B0A9002FD1110009A07D002FD222100D70"
+        "2F502FFFFF505F2008E205555512E80000AE5000005EA0000008FD979DF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic39, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FD979DF8000000AE5000005EA00008E245200442E800"
+        "2F50EFB00EE05F207D00EFF40EE00D70A900EECB0EE009A0B700EE5F4EE007B0A900EE0CCEE009A07D00EE04FFE00D70"
+        "2F50EE00BFE05F2008E244002542E80000AE5000005EA0000008FD979DF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic40, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FFFFFFF8000000AFFFFFFFFFA00008FFCAEFFAAEF800"
+        "2FFF40CE407FFF207FFF40B407FFFF70AFFF40208FFFFFA0BFFF4002EFFFFFB0AFFF40403EFFFFA07FFF40B703EFFF70"
+        "2FFF40CF703EFF2008FFCAEFFBACF80000AFFFFFFFFFA0000008FFFFFFF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic41, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FFFFFFF8000000AFFFFFFFFFA00008BAFFDADFFAB800"
+        "2F40DF605FD04F207F709F212FA07F70AFB06D070D60BFA0BFE02A0E0A20EFB0AFF3053F3503FFA07FF7007F7006FF70"
+        "2FFA00AFA00AFF2008FEAAEFEAAEF80000AFFFFFFFFFA0000008FFFFFFF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic42, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FFFFFFF8000000AFFFFFFFFFA00008FFCAAACFFFF800"
+        "2FFF700002EFFF207FFF708E30AFFF70AFFF709F40BFFFA0BFFF701108FFFFB0AFFF705603FFFFA07FFF709F509FFF70"
+        "2FFF709FC02FFF2008FFCADFFBAEF80000AFFFFFFFFFA0000008FFFFFFF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic43, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FFFFFFF8000000AFFFFFFFFFA00008FFBAABDFFFF800"
+        "2FFF200004DFFF207FFF20CC503FFF70AFFF20DFF20CFFA0BFFF20DFF40BFFB0AFFF20DFF20CFFA07FFF20CC503FFF70"
+        "2FFF200004DFFF2008FFBAABDFFFF80000AFFFFFFFFFA0000008FFFFFFF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic44, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FFFFFFF8000000AFFFFFFFFFA00008FFFAAAAAEFF800"
+        "2FFFD00000CFFF207FFFD02DDDFFFF70AFFFD01999FFFFA0BFFFD00000FFFFB0AFFFD02EEEFFFFA07FFFD02DDDEFFF70"
+        "2FFFD00000AFFF2008FFFAAAAAEFF80000AFFFFFFFFFA0000008FFFFFFF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmPic45, {
+    bounds: kRmBox15,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000F000F000027ABA72000000008FFFFFFF8000000AFFFFFFFFFA00008FFBADFFBBFF800"
+        "2FFF104FF11FFF207FFF100BF11FFF70AFFF1134F11FFFA0BFFF11A0B11FFFB0AFFF11F3311FFFA07FFF11FB001FFF70"
+        "2FFF11FF401FFF2008FFBBFFDABFF80000AFFFFFFFFFA0000008FFFFFFF80000000027ABA7200000", 'cbits)}});
+
+DefConst('kRmTokens, [
+    kRmPic34, kRmPic35, kRmPic36, kRmPic37, kRmPic38, kRmPic39, kRmPic40, kRmPic41, kRmPic42, 
+    kRmPic43, kRmPic44, kRmPic45]);
+
+DefConst('kRmPic46, {
+    bounds: kRmBox9,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "0000000000080000000000000009000907710177200000000EF21CF8000000000EF3CF70000000000EFEF70000000000"
+        "0EFFD100000000000EFCFC10000000000EF2AFC1000000000EF20AFC100000000771007750000000", 'cbits)}});
+
+DefConst('kRmPic47, {
+    bounds: kRmBox9,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "000000000008000000000000000900096004740060000000E00BFB00E0000000F30EEE03F0000000F73F7F37F0000000"
+        "FA7F1F7AF0000000FEAB0BAEF0000000CFF808FFC00000008FF404FF900000003771017730000000", 'cbits)}});
+
+DefConst('kRmPic48, {
+    bounds: kRmBox9,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "0000000000080000000000000009000906777620000000000BFFFFE3000000000BF51BF7000000000BF51BF500000000"
+        "0BFFFF80000000000BFAAFD1000000000BF50BF8000000000BF503FE100000000672006730000000", 'cbits)}});
+
+DefConst('kRmPic49, {
+    bounds: kRmBox9,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "0000000000080000000000000009000907777510000000001FFFFFE4000000001FF129FE100000001FF000CF60000000"
+        "1FF000AF700000001FF000CF600000001FF129FE100000001FFFFFE4000000000777751000000000", 'cbits)}});
+
+DefConst('kRmPic50, {
+    bounds: kRmBox9,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "00000000000800000000000000090009027777730000000004FFFFF50000000004FD11100000000004FE777100000000"
+        "04FFFFF20000000004FD22200000000004FD11100000000004FFFFF7000000000277777300000000", 'cbits)}});
+
+DefConst('kRmPic51, {
+    bounds: kRmBox9,
+    colorData: {bitdepth: 4, cbits: MakeBinaryFromHex(
+        "0000000000080000000000000009000907730067100000001FFC00CF200000001FFF50CF200000001FECD0CF20000000"
+        "1FE5F6CF200000001FE0CDDF200000001FE04FFF200000001FE00BFF200000000770027710000000", 'cbits)}});
+
+DefConst('kRmLetters, [
+    kRmPic46, kRmPic47, kRmPic48, kRmPic49, kRmPic50, kRmPic51]);
+
+// Sounds, made by tools/make_sounds.py
+
+DefConst('kRmStepSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "808B97A1ABB3BABFC2C3C2BFBBB5ADA59B90867B70665D554E484442414345494F565E67707A838D969EA6ACB1B5B8B8"
+    "B8B6B2AEA8A19A928980787068615A55514E4C4C4C4F52565B61686F777E868D949BA0A5A9ACAEAEAEADAAA7A29D9892"
+    "8B857E77716B66615D5A5756555657595C6064696F747A80858B9095999DA0A2A4A5A5A4A3A09E9A96928E89847F7A75"
+    "716D69666361605F5F5F606264676A6D7175797D8185898D909396989A9B9C9C9B9B99989593908D8A8783807C797673"
+    "706E6C6A6968686868696A6B6D6F717376797B7E818486898B8D8F909192939393939392918F8E8C8A88868482807D7B"
+    "7978767473727170706F6F707071717274757678797B7D7E80828385868788898A8B8B8C8C8C8C8C8B8B8A8988878685"
+    "848382817F7E7D7C7B7A797978777777767676767777777878797A7A7B7C7D7D7E7F8081818283838484858585858686"
+    "8686868585858584848483838282818180807F7F7E7E7E7D7D7D7C7C7C7C7C7C7C7C7C7C7C7C7C7C7D7D7D7D7E7E7E7E"
+    "7F7F7F7F808080808081818181818181818181818181818181818181818181808080808080808080807F7F7F7F7F7F7F"
+    "7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F80808080808080808080808080", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmDieSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "80A7C3CEC5AB855F413339507298B7C8C7B49571513C38456082A3BCC5BEA889684D3E3E4E6888A6BAC1B8A386685042"
+    "43506986A1B5BCB6A58B6F5848454F637C96ABB7B6AA967D65524A4C596E869CACB3B0A38F7863544E515E71879BA9AF"
+    "ACA08F7A675952545E6E8194A2AAAAA29482706258565B67778897A2A7A59C8F7F6F635B5A5F6A7887959FA3A29A8F81"
+    "7368605E616974818E989E9F9B93887C71686262666D78838E969B9B9891887D736B6665686E767F8991969897928B83"
+    "7A726C69696C717981888F939593908A837C75706D6C6E72777E848A8E91918F8C87817B7672706F7174787E83888B8E"
+    "8E8D8B87837E7A7673727374777B7F8386898B8B8B8986837F7C7977757576787A7D808385878889888684827F7D7B79"
+    "787878797B7D7F81838485868685848381807E7D7B7A7A7A7B7B7D7E7F81828384848484838281807F7E7D7D7C7C7C7D"
+    "7D7E7F7F8081818282828282818180807F7F7E7E7E7E7E7E7E7F7F7F808080808181818180808080807F7F7F7F7F7F7F"
+    "7F7F7F7F7F7F7F80808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F7F80A6C5D6D6C6A8835D3F2C2A"
+    "3853779BBACED3C8B08F6C4C362E35496789A9C2CECCBCA181614636333E547191ADC1CAC5B59B7D5F483A3843577290"
+    "AABDC5C2B39C81664F403C43546C87A0B4BFC0B6A48C725B4A41434E607890A6B5BCB9AE9B856E5A4B454853657A91A4"
+    "B1B7B5AB9A86715E514A4B5463768A9CAAB2B3AC9F8D7A685A504E525D6C7E909FAAAFADA5988877685B545257616F7E"
+    "8E9CA6AAAAA3988A7B6D61595659606B7987949EA5A7A49C9184776B615C5A5E656F7B88939CA1A3A0999085796E6660"
+    "5E60666E78838D969C9F9E9A938A80766D676362656A727A848C94999B9A97918A8179716B6766676B717880878E9397"
+    "9796928D867F78726D6A696B6E73797F868B90939493918D87827C76726F6D6D6F72767B80868A8E9091908E8B86827D"
+    "79757270707173767A7E8286898C8D8D8D8B8885817D7A777573737375777A7D808386888A8B8A8A888683807E7B7977"
+    "76767677797A7D7F8184858788888887868482807E7C7B79797878797A7B7D7E808283848585858585848381807F7E7C"
+    "7C7B7B7B7B7B7C7D7E7F808182838383838383828281807F7F7E7D7D7D7D7D7D7D7D7E7E7F8080818181828282828181"
+    "818080807F7F7F7E7E7E7E7E7E7E7F7F7F7F7F8080808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F"
+    "7F7F80808080808080808080808080808080807F7F7F7F7F7F7F7F7F80A0B8C4C1AF927255413C455B7998B2C0C0B299"
+    "7B5E483F43556F8DA8BABFB7A3886B5344424D627D99AFBBBBAE987D634F4547546B859EB1B9B6A89278604F474B586E"
+    "879EAFB7B3A6917962524A4D596D849AABB3B2A7947E68574D4E57687D93A4AFB1AA9B87725F534F546173879AA8AEAC"
+    "A2927F6C5C53525967798B9CA8ACA99E8E7C6B5D55555C69798B9AA5A9A79D8F7E6E6058575C67768796A1A6A69F9384"
+    "74675D595C64707F8E9AA2A4A1998C7E70655E5C606875828F9AA0A29E958A7D7066605E626A75828E989EA09D958B7F"
+    "736A63616369727D89939A9D9C978F857A70686463676E77818B93999B99948C837970696666696F78818A9196999793"
+    "8C847B736D69686A6F757E868D939696948E888078726D6A6A6D727880878D929494918D868079736F6C6C6E73787E85"
+    "8B8F9192908D88827C76726F6E6F72767B81868B8E90908E8A86817C777371707173777B8085898C8E8E8D8A86827E7A"
+    "7673727274767A7E8285898B8C8C8B8885817E7A7775747475777A7D818487898A8A898885837F7C7A7876767677797B"
+    "7E81848687888988878582807D7B7978777778797B7D80828485868787868583817F7D7C7A7979797A7B7C7E7F818384"
+    "85858585848382807F7D7C7B7B7A7A7B7C7D7E7F8182838384848483838281807E7D7D7C7C7C7C7C7D7E7E7F80818282"
+    "83838382828181807F7E7E7D7D7D7D7D7D7E7E7F7F808181818282828281818080807F7F7E7E7E7E7E7E7E7E7F7F7F80"
+    "8080818181818181808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F8080808080808080808080808080807F7F7F7F7F7F7F"
+    "7F7F7F7F7F7F7F7F8080808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F808080808080A6C7DC"
+    "E3DAC3A17B5637231E28406186ABC8DBDFD4BD9C78543826222C436387A9C6D7DBD2BC9E7B593C2A252D415F81A2BFD1"
+    "D8D2C0A483624631292D3C567596B3C9D4D3C6AF9171543C2F2C364A6584A2BBCCD2CCBBA385674D3930323E536F8CA8"
+    "BECBCEC6B59C80644B3A33364257718DA7BCC8CBC3B39B81664F3E363843566F89A2B6C3C8C2B4A0876D56453B3A4251"
+    "678098ADBCC4C2B9A8927A624F423C3F4A5C72899FB1BDC1BDB1A08A735E4D4340445062778DA1B1BBBEB9AE9C88735F"
+    "4F4643475262768B9EADB7BBB7AD9E8B7764554A4648515F718496A6B2B7B6AFA393806E5E514A494E5968798B9BA9B2"
+    "B5B2AA9D8D7B6B5C524C4D535D6B7C8C9BA8AFB2AFA79B8C7C6C5F55504F545E6B7A8997A3ABAFADA79C8F8072655A54"
+    "52555C667482909CA5ABACA8A196897B6E635A565559606B7785919CA4A8A8A59D93877B6F645D58585B626B77838E99"
+    "A0A5A6A39D958A7E7369615C5A5C6169737D88929BA0A3A29F9890857B7168625E5D60656C757F8992999EA0A09C968E"
+    "857C736B65616062666C747D868E959B9D9E9B97908880777069656363656A717880888F95999B9B98948E867F77716B"
+    "676565686C72787F878D9296989897938E88817A746F6B6868696C70767C82888E9295969694908B86807A74706C6A6A"
+    "6B6E72767C81878C90929494928F8B87827C7773706D6C6D6E7175797E83888C8F919191908D8985817C787471706F6F"
+    "707376797E8286898C8E8F8F8E8C8A86837F7B7875727171717375787B7F8285888B8C8D8D8C8B8886827F7C79777573"
+    "73737476787A7D808386888A8B8B8B8A888684827F7C7A78767575757677797B7D80828486888989898988868482807E"
+    "7C7A797877777778797A7C7E80818385868787878786858483817F7E7C7B7A79797879797A7B7D7E8081828485858686"
+    "868584838281807E7D7C7B7B7A7A7A7A7B7C7D7E7F8081828383848484848483838281807F7E7D7D7C7C7C7B7C7C7C7D"
+    "7D7E7F808081828283838383838282818180807F7E7E7D7D7D7D7D7D7D7D7E7E7F7F8080818181818282828281818181"
+    "80807F7F7F7E7E7E7E7E7E7E7E7E7E7F7F7F7F80808080818181818181818080808080807F7F7F7F7F7F7F7F7F7F7F7F"
+    "7F7F7F7F7F8080808080808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F80808080808080"
+    "8080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F80", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmCoinSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "80818283847E7676797984928F87847663697A808FA59A807768536287939EB09C6E5E5B4E669DAFA8AD915748595E78"
+    "AFBCA1957C4B4264788DB7BD947A69474673929EB6B483615B4D5385A8A8ACA2714E545B6796B7AB9B8C6244566E7EA3"
+    "BDA6867558435F8494AAB89A7061554D6D99A6A9AB895D53595E7FAAAFA19677504E647490B3B19380684B51748B9DB4"
+    "A9826A5D4E5C869FA5AC9B7058595A6D96ADA69D89624E5B6B80A3B2A08A76584D657F92A9B094766655547393A0A9A5"
+    "84645B596283A3A7A195745757647492ACA8948267515A73879DAEA1836F5E53648498A3A89473605B5C7294A4A39C85"
+    "64575F6B82A0A99C8B755B56687C91A7A7917A68585B758E9CA69F826A5F5B67849CA29F91745E5D657692A5A1948168"
+    "586073869CA79B85726059698294A1A39075665E6076919EA09982685E626D849CA29A8B755F5D6A7B90A2A08F7C6A5C"
+    "62768A99A299826E635F6B84979E9D8E7564616778909E9D92806A5F65738599A1978574635F6D80919E9D8D78696165"
+    "788D999D95816C63656F84979D978A7565636C7C8F9D9B8E7D6C61677788979D94827166636F83929A998B7769656A7A"
+    "8E999990806D64687485969B9385756765707F8F99988B7A6C656A798A959991807068687284939894887669676F7C8D"
+    "98968C7D6E676B788794989182746A6872828F969588786D696E7B8B94958E7F70696C768592969085766B6A727F8D95"
+    "94897B6F6A6E7A8892958E80736C6C75838F949186786E6B717D8B93928A7E716B6F798590938E82766D6D75818C9391"
+    "877A706D717C8991918B7F736E6F78848E928E84786F6E747F8A9190877C726E717B868F918B80766F7077828C908D85"
+    "79716F747E888F8F887E7470727A848D8F8B8278717177818A8F8D857B7370747D878D8E887F76717379838B8E8B8379"
+    "7372777F888D8C867D7572757C858B8D88807873737982898C8A837B7573777E868B8B867E7773757B838A8C88817A74"
+    "747980878B8A847C7674777D858A8A867F7875767B82888A88827B7675797F868A89847E7875777D83888986807A7676"
+    "7B81868987827C7776797F848888847F7977787C82878886817B78777B80858887837D7977797E838787847F7B78797C"
+    "81858785817C79787B7F848686837E7A787A7E82868684807C79797C80848685817D7A797B7F838585837F7B7A7A7D81"
+    "848584807D7A7A7C80838584827E7B7A7C7F828484837F7C7B7B7D81838483817E7B7B7D7F828484827F7C7B7C7E8183"
+    "8482807D7C7C7E80828383817E7C7C7D7F818383817F7D7C7D7E81828382807E7D7D7E80828282817F7D7D7D7F818282"
+    "817F7E7D7D7E80818281807F7D7D7E7F818281807F7E7D7E7F80818181807E7E7E7F80818181807F7E7E7E7F80818180"
+    "7F7F7E7E7F80818180807F7E7E7F80808180807F7F7F7F7F808080807F7F7F7F7F80808080807F7F7F7F7F808080807F"
+    "7F7F7F7F80808080807F7F7F7F80808080807F7F7F7F7F808080807F7F7F7F7F80808080807F7F7F7F80808080818183"
+    "7C787B7C8B8B847D6A747F8C9C857967628690A2946A66597CA49EA06B51616EADAF967A3E5A789DC491754F46859AB9"
+    "A4645A4877ABA9AB6B4C5A69ACB19B7E4358749AC0957952477F96B7A56B5D4973A5A8AB71505867A6B09E8149577096"
+    "BC997E56497A93B4A6715F4A709FA7AC76555865A0ADA0844E576D92B89B815A4B758FB1A777624C6D9AA6AC7B595763"
+    "9AABA28754576A8FB49D855D4D718CAEA77C644E6A94A4AB7F5E586295A8A3895958678BAF9F88614F6E88ABA7806850"
+    "688FA2AB8362596190A5A38C5E596687ABA08B65526B85A7A7846B52668BA0AA87665A608BA2A38E635A6484A7A08D69"
+    "556982A4A6886E5565879DA88A6A5B60879FA390685C6381A3A08F6D57677FA0A58B715864839BA78C6E5D60839CA292"
+    "6C5E627E9FA091705A667C9CA38E745B637F98A58F725F608098A1937060627B9B9F93745D657A99A290775E637C95A3"
+    "917562617D95A09474636279979E947760657895A0917A61637A92A1927864617A929E9577656377949D957A63657692"
+    "9E937C6464778F9F937B6762788F9D957B686475909B957D6765748F9C937F6765768C9C947E6964768C9B957D6A6574"
+    "8D99957F6966738C9A94816A66748A9A94806C6574899895806D66738A9795816C6772899894836D6773879894826F66"
+    "73879695826F6772879595836F687186959484706872859594847168728594948472697185939485726A718493938672"
+    "6A7183939385736A7283929385746B7183919386746C7182919287756C7181909287766C71818F9287766C71818F9287"
+    "776D71808E9188776D717F8E9188786E717F8D9187786E717F8D9188796F717F8C9088796F727E8C90887A70727E8B90"
+    "887A70727E8B90887A71727D8A8F887B71727D8A8F887B71727D898F887C72727D898E887C73727C888E897C73737C88"
+    "8D897D73737C878D887D74737C878D887E74737C878C897E75747B868C887E75747B868C887F75747B858B887F76747B"
+    "858B887F76747B858B887F77757B848A888077757B848A888077757B8489888078757B8389888078767B838988807976"
+    "7B8388878179767B8288878179777B828887817A777B828787817A777B828787817A777B818787817B787B818686817B"
+    "787B818686817B787B818686817B797B818586817C797B808586827C797B808585827C797B808585827D7A7B80848582"
+    "7D7A7B808485827D7A7B808485827D7B7C808384827D7B7C7F8384827E7B7C7F8384827E7B7C7F8384827E7C7C7F8283"
+    "827E7C7C7F8283817E7C7C7F8283817E7C7D7F8283817F7C7D7F8283817F7D7D7F8182817F7D7D7F8182817F7D7D7F81"
+    "82817F7D7D7F8182817F7E7D7F8182817F7E7E7F8181817F7E7E7F8181817F7E7E7F8081817F7E7E7F8081817F7E7E7F"
+    "8081807F7E7E7F8081807F7F7E7F8080807F7F7F7F808080807F7F7F808080807F7F7F808080807F7F7F808080807F7F"
+    "7F808080807F7F7F808080807F7F7F808080807F7F7F808080807F7F7F808080807F7F7F80808080", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmPaySnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "80808284858585878889867F766E69696C70717071778292A1AAA9A299918E8C8577634F42414C5E6E787D838FA1B5C2"
+    "C3B6A18C7D7570695D4D413F4A5F778A959A9DA4AEB8BAB19D856E605B5A59544E4C54657E95A6ADACA9A8A9A9A3947E"
+    "66544C4D535A5D5F6571859BAEB7B6AEA39B9690867662504647505D6A737A828E9EAEB8B9AFA090837B746B5F524948"
+    "516174838E949AA2ABB2B3AA9B877669625F5B56525259687C8E9CA4A6A6A7A7A69F927F6C5E5655575A5D6167738496"
+    "A5ADAEA9A39C979085776758504F555F687078818D9BA7AFB0A99E92877F776D625851505763717E8890979FA7ACACA5"
+    "98897B7069635E5A57585E6A7A89959CA0A2A4A5A29C908172655E5B5B5D5F63697482919DA5A7A5A19C968F85796B5F"
+    "58575A61686F77808B97A1A7A8A49C938A827970665D58585D66707B848C949BA2A6A5A0968B7F756E67625E5B5D626C"
+    "79858F969B9EA0A19E988F82766C65615F6061656B75818D979DA0A09E9A958E857A6F66605D5F63696F767F89939BA1"
+    "A29F9A938B837B726A635E5E61687079818990979DA0A09C948B8279726B66626062666E78818A91979A9C9D9B958D84"
+    "7A716A66646365686E767F8991979B9C9A98938D857C736B666364666A70767E868F969A9C9B97928B847D756E686463"
+    "666A71787F868D93989B9B98928B837C756F6A6765666A70777F878D9296989997928C847C756F6B6867686B70767E86"
+    "8D9296979795918C857E76706B69686A6D71777D848B9195979694908B857E78726D69686A6D72787E848A8F93969694"
+    "908A847E78736E6B6A6A6D72787E848A8E92949493908B857E78736F6D6B6C6E72777D83898E919393918F8A857F7974"
+    "706D6C6D6F73777D83888D909292918E8A857F7A75716E6D6E7074787D82878C8F9191908D89847F7A76726F6E6F7074"
+    "787D82878B8E90908F8D8985807B7673716F707174787D82868A8D8F8F8E8C8985807B77747170717275787D8185898C"
+    "8E8E8D8B8884807C78757271727375797D8185888B8D8D8D8B8884807C79767372727476797D8184888A8C8C8C8A8784"
+    "807D79767473737476797D808487898B8B8B898784817D7A7775747475777A7D808386898A8A8A898684817D7A787675"
+    "7576787A7D80838688898A89888683817E7B7977767677787A7D80838587888989878683817E7B7978777777797B7D80"
+    "828486878888878583817E7C7A78787778797B7D7F828486878787868583817E7C7B797878797A7B7D7F818385868686"
+    "868483817F7D7B7A7979797A7C7D7F818384858686858482817F7D7C7B7A7A7A7B7C7E7F818284858585848382817F7D"
+    "7C7B7B7A7B7B7C7E7F818283848484848382807F7E7D7C7B7B7B7C7D7E7F808283838484838282807F7E7D7C7C7C7C7C"
+    "7D7E7F808182838383838281807F7E7D7D7C7C7C7D7D7E7F808182828282828281807F7F7E7D7D7D7D7D7E7E7F808181"
+    "828282828181807F7F7E7E7D7D7D7E7E7F7F808081818181818180807F7F7F7E7E7E7E7E7E7F7F808081818181818180"
+    "80807F7F7F7E7E7E7E7F7F7F80808080808080808080807F7F7F7F7F7F7F7F7F7F80808080808080808080807F7F7F7F"
+    "7F7F7F7F7F7F80808080808080808080807F7F7F7F7F7F7F7F7F7F80808080808080808080807F7F7F7F7F7F7F7F7F7F"
+    "808082838586878787898A8C8C89847C736B64626265686B6C6C6C6E747F8D9DABB5B8B5AEA49C9693908B8376655445"
+    "3D3C424E5C6973797D818893A0AEBAC1C1B9AC9D8E827A75716C645A4F4641434B596A7A8891979A9DA1A8AFB5B8B5AC"
+    "9E8D7B6D635E5C5B5957534F4F535C6A7B8C9BA5AAABAAA8A7A8A8A7A2988B7B6A5C534F4F53575B5D606368727E8D9C"
+    "A9B1B4B2ADA6A09A96918B83776A5D524B4A4D545D666D74797F87909BA6AFB4B4B0A79D9289817B756F675F57504D4E"
+    "545D69757F888F94989EA3A9ADAEACA59B8F82776E6763605D5A5756565A616C788590999FA2A4A4A5A5A4A29D958B7E"
+    "72675F5A59595A5D5F61656B737D88949EA5A8A9A7A39F9A96918B837A6F655D5755565A5F656B71777D858D969EA5A9"
+    "AAA8A29B948C857F79726B645E5957575B6169727A82888E94999EA2A5A6A49F988F867D756F6A66625F5D5C5D60666E"
+    "77808990969A9D9FA0A09F9D99928A8178706964615F5F606264686D747C858D959B9FA0A09F9C9995908A847C746C66"
+    "615E5E6063676B70767C828990979CA0A1A09D99938E88827C76706A65615F5F61656B71787E84898F94989C9E9F9D9A"
+    "958F88817B75706C6865636263666A6F767D848A8F9497999B9B9A9895908A837C76706B6866656566686B6F757B8288"
+    "8E9397999A999896938F8A847E78726D69666566676A6D71767B80868C91959899999895918D89847F7974706C686766"
+    "676A6D72777C81868A8F929597989795928D88837E7975716E6B6968696B6E71767B81868A8E919395959594918D8984"
+    "7F7A75716E6C6B6A6B6C6F72767B7F84898D909294949392908D8985807B77736F6D6C6B6C6E7073777B7F83878B8F91"
+    "939392918F8C8884807C7874716F6D6D6D6E7174777B7F83868A8D8F919291908E8B8884807C797673706F6E6E6F7174"
+    "777B7F8286898C8E8F90908F8D8B8884817D79767472707070717275777B7E8285888B8D8E8F8E8E8C8A8784817E7A77"
+    "7573727171727375787B7E8184878A8C8D8D8D8D8B898784817E7B787674737272737476787B7E818486888A8C8C8C8C"
+    "8A898684817E7C797775747373747577797B7E80838587898A8B8B8A89888684817F7C7A7876757575757677797B7E80"
+    "82858688898A8A8988878583817F7D7B79787676767677787A7C7E80828486878889898888868583817F7D7C7A797877"
+    "777778797A7C7E80818385868787888787868483817F7E7C7B7979787878797A7B7C7E7F818384858686878686858483"
+    "81807E7D7B7A7A7979797A7A7B7D7E7F81828384858586858584838281807E7D7C7B7A7A7A7A7A7B7C7D7E7F80828383"
+    "848485858484838281807F7E7D7C7B7B7B7B7B7C7C7D7E7F80818283838484848383828281807F7E7D7D7C7C7C7C7C7C"
+    "7D7E7E7F80818182828383838382828181807F7E7E7D7D7D7C7C7D7D7D7E7F7F80808181828282828282818180807F7F"
+    "7E7E7E7D7D7D7D7E7E7E7F7F80808181818181818181818180807F7F7F7E7E7E7E7E7E7E7E7F7F7F8080808081818181"
+    "8181808080807F7F7F7F7F7E7E7E7E7F7F7F7F7F80808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F"
+    "80808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F8080808080808080808080808080807F7F7F7F7F", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmBuildSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "8097ADC1D0DBE1E1DCD1C2AF9A846D584535292321252E3B4B5F748A9FB2C2CFD7DAD9D2C8B9A894806C58483A302A29"
+    "2C343F4E5F728699AABAC6CED2D2CEC6BAAC9B89766554463B343030353D485666778899A8B6C0C8CBCBC8C1B6AA9B8B"
+    "7B6B5C4F443C3837393F4853606F7E8E9CA9B4BDC2C5C4C0B9B0A497897B6C5F544A433F3E3F444B54606C7A8794A0AB"
+    "B3B9BDBEBCB8B1A89D9285796C61574F494644464A5058616C78838F9AA3ABB1B5B7B7B4AFA8A0968C81766C625A534F"
+    "4C4B4C50555C646D77818B949DA4AAAEB0B1AFACA7A09990877E756C645D5854525153565A60676E777F8890979DA3A7"
+    "A9AAAAA8A4A09A938C847C756E67625D5A5858595B5E63686F757D848A91979CA0A2A4A4A4A19E9A95908A837D76716B"
+    "6763605E5E5E5F62656A6E74797F858A8F94989B9D9E9F9E9C9A97938E89847F7A75716D69676564636465676A6E7176"
+    "7A7F83888C8F939597989999989694918E8B87837F7B7773706E6C6A6969696A6B6D707276797C8083878A8C8F919293"
+    "94949392918F8C8A8784817E7B78767371706F6E6E6E6E6F71727477797C7E818386888A8B8D8E8F8F8F8F8E8D8B8A88"
+    "868482807E7C7A78767574737372727373747577787A7B7D7F818284858788898A8A8B8B8A8A8989888785848381807E"
+    "7D7C7B7A7978777777767777777879797A7B7C7D7F8081828384848586868687878786868685848483828181807F7E7D"
+    "7D7C7B7B7B7A7A7A7A7A7A7B7B7B7C7C7D7D7E7F7F808081818282838383838383838383838382828281818180807F7F"
+    "7F7E7E7E7D7D7D7D7D7D7D7D7D7D7D7D7E7E7E7E7E7F7F7F7F8080808080818181818181818181818181818180808080"
+    "808080807F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F808080808080808080808080808080"
+    "808080808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F8097AEC2D3E0E8ECEBE4D9CAB8A38C755F4A3829"
+    "1E171619212D3D50657B91A6BACAD7E1E6E6E1D9CCBCA995806A56443428201C1C212A3747596D8196A9BBC9D5DDE0E0"
+    "DBD2C6B7A5927E6B5847392D262222262E3947586A7D90A3B3C2CDD5DADBD8D1C7BAAA998775635244382F2927282E36"
+    "42505F718294A4B3C0CAD1D5D5D2CBC2B6A79787766556483D342F2C2D3239434F5E6D7D8D9DABB8C2CACED0CECAC2B8"
+    "AC9E8F80706154483E37333233383F495562707F8E9CA9B4BEC5C9CBC9C5BFB6AB9E918274675A4F453E3937383B4149"
+    "525E6B7886939FABB4BCC2C5C5C3BFB8B0A59A8D8073675C5149433E3C3D40454C555F6A77838F9BA5AEB6BBBFC0BFBC"
+    "B7B0A79D92867B6F645A524B46434143464B515A636E79848F99A2ABB1B6BABBBAB8B3ADA59D93887E746A6058514C49"
+    "4747494C52586069737D879099A2A9AEB3B5B6B5B2AEA9A29A91887F756C645D56514E4C4C4D50545A60687079828B93"
+    "9BA2A7ACAFB1B1B0ADA9A49D968E867E766E66605A565351505154575C62686F777F878E959CA1A6A9ABACACAAA7A39E"
+    "99928B847C756E68625E5A57555556585B5F646970767D848B91979CA0A4A6A7A8A7A5A29E99948E88827B756F6A6561"
+    "5E5B5A5A5A5C5F62666B70767C82888D92979B9EA1A2A3A3A2A09D9995908B86807B76716C686462605E5E5F60626568"
+    "6C71757A7F84898E9296999C9D9E9F9E9D9B9995928E8985807C77736F6B6866646362636465676A6D7175797D818589"
+    "8D919496989A9A9B9A99979593908C8985817D7976726F6D6A696767676768696B6E7073777A7E8185888B8E90939495"
+    "969696969493918E8C898683807C797674716F6D6C6B6B6A6B6C6D6E707275777A7D808385888A8D8E90919293939292"
+    "918F8E8C8A878582807D7B7976747371706F6E6E6E6F6F7072737577797B7E80828486888A8B8D8E8E8F8F8F8F8E8D8C"
+    "8A8987858482807E7C7A78777574737272727272727374757678797B7D7E808283858688898A8B8B8C8C8C8B8B8A8A89"
+    "8886858482817F7E7C7B7A7978777676757575757576767778797A7B7C7E7F8081828485868687888888898989888887"
+    "87868584838281807F7E7D7C7C7B7A79797878787878787879797A7A7B7C7C7D7E7F8081818283838485858586868686"
+    "868685858584848382828180807F7E7E7D7D7C7C7B7B7B7B7A7A7A7A7B7B7B7B7C7C7D7D7E7E7F7F8080818182828283"
+    "83838383848484838383838382828281818180807F7F7F7E7E7E7D7D7D7D7D7D7D7C7C7D7D7D7D7D7D7D7E7E7E7E7F7F"
+    "7F8080808081818181818181828282828282818181818181818180808080807F7F7F7F7F7F7F7E7E7E7E7E7E7E7E7E7E"
+    "7E7E7E7E7E7F7F7F7F7F7F7F7F7F7F80808080808080808080808080808080808080808080808080808080808080807F"
+    "7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F80808080808080808080808080808080"
+    "80808080808080808080808080808080808080807F7F7F7F", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmCardSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "807F7F7F7F7F7E7F7D7E7D7C7D807E7D7F828280847E827F7B797A807C7F817F807976767D7D7B7F7E7B83857D808087"
+    "88808A7C7C847A7C737D85848B81858584818A9188897781859293827D847277706B667C706F738774787D8D9398837E"
+    "798C997E716D6B747E74646E717B9292898A8D718C939C9D897F6B7C675C5E5D655A525554625680866F696B6D60849F"
+    "8D86695C6463866D5888866C785D7097A39F7F76648484957F6C8BA8ADACADA7808176584954587A9F8BA7B8BF957565"
+    "5A56749AA89295A36F85A4A9A9926E8F7996B39080A6A6765B4F8AA07195B5A8878762458D948CAE91ABB37F68605774"
+    "63695190797884A98DAF978F8955645237795B6B8C8B747B839F6679625A898589A0BB97978C8798878781B0ADC0D08D"
+    "8DB7C17852624143316B95B774929B659EC482B58E86BBC47A757C6B515383496A6E3D4A747B499FB2D27960377D6244"
+    "589EB67D539D97A45F38737042989DB465A0589A876F7EB57D4E6A53372F1D273B448366734F532A341A6B7C5567AD62"
+    "9B8481AD88859BCE92B6B7AD8A703B2B1B6E553C2581B3B17A59506241594BA6D4B174BB836D304760704E672E352042"
+    "200C2A2F63769EA5B1CF9773BE6D969F4E97C4B4BBCB717C7EAFC4D1B4D3C4BE7737263E25838A979EA993408CAA9590"
+    "9F4F8A6031367C528CCCA5817D99B4ABAA5637377F627B35192A6E93A4727B7877429C61B7DD666DA6D9A56F4CA86980"
+    "4A68B865A292C3C077B79945184A5E51324145954085B561B0B8D88C7369BFAD81765928187E5FB072566C4751ACCFD6"
+    "BEDDF0BFC05C9181A6A874369B56665C4F8BCC82986E7F7046312D92885BA9DEA75E41243A212A3163AABA907B816E5F"
+    "2F37A0596D89B97358475562B3CCDC683076B496974352A6C2D4EE9251375E89C3C1B5C09A94488C60ABAA7948407395"
+    "542D5A786C4F75363F5AADAACAA16C52A9B07D3C5E87785A84BC783C4859855995AB9663B17FAA71538C6AB198624C5B"
+    "83BD6F694FA66337224395BCBCDEE79D66ABB55E8472695F452335489D5FAA70669BB692506562A56C65A3586196AC5D"
+    "3626866590B88869ABA37594745F3578ADA6C76B5668A9C9976E6F76AC719BA8B8BBA9816C66925A4B8165422E5C5BA2"
+    "BAD28F5A4260867D62688192A3B6AC6E9A778274926A5B53468A8D7570A9956F969ABD77799BAEBF73654E499190B08C"
+    "A88F7192B274838C6C6A544F5272866849557A61605684865D4D5D738560547A756964977C83767497B28E6F896D5087"
+    "7D97849F8C6C526D809E7181777C64637397707790A87F6691A8936B92819B959F798F7574909C7A6B6F797564637E96"
+    "707B8C6B896F7D81877978807C86807D65797C70859086737869626E636F7867796A7F8C866F78768E778A9996977F92"
+    "88969A808B957A788576897C89787C8B7C767B786D6D6C83868E7D86787D827D8885848B7C898781877E89868085817A"
+    "8178827C808885857F7875757C7D7E847D7B7F7A787A797B7B7E807D7F7F7D817F7E7D7F8081807F7F7F7F7F", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmDragonSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "808081818282828383838383828282818181808081807F7F7E7F807F7E7E7E7D7C7B79787776767778797A7A7B7C7F80"
+    "8183868688878787898A8A888886848584848384828382838181807E7C7D7A7C787573767472706F72747779777A7C81"
+    "8488858A8D908B8A88878B8C8B8B8A85817F82807F7F7C7C7C807E7D817E7F7D767574757273726E736E747170727A82"
+    "7E82858B898B8C918D928E8A8C8B85878286878886828180847E837B79787E7B787B7472717373726E6C697275797578"
+    "808380858E8B898B91958E8A88888A858480898A81887F7F878888837D7F7875756E70757571716D666A696F7572757B"
+    "7A79828B8F929697979490938B8C9293918887858784878C8285888382897C7D767C817B6F706F716D6D716D6A736C72"
+    "727B7585837E818683898D95918E8A929993898F89827C868B8A86867F8A828488898178776C756D73696560615D5866"
+    "65666971767F8786949A8D98A0A2939B9A8A819292887F7A7A86827B898E818B898C898C8A89777974766E746E635D58"
+    "5F59615F697178867A8B8C90969F9795A2919698888E929A8D98908B9380888A838D84828287797774747A6D746A675E"
+    "606F6E726865656F798477869594868881839A9C9EA2A69F9A98979494858B888F7E787183908E838A8B83746C6A6463"
+    "68725B60524E63687772646B788C9A938F85928C87807C8F869C8999877989818D8075878E979680868C85907D8A876B"
+    "5B67715B57635566635357636673697D7B868E8C8C9BAAACA59788A0A2A69696A3A49B8C88978B91909B9C897472767D"
+    "878D6E7A7E8074616D716E7564535E6F63758879838D8C838297A39D8B9EA69498A5AA9E9594847B7688838985887A6E"
+    "8D83727D8770746A6A5447677165635665607479818D7868696B6B6B829D99ADB5959B9585A08F9297A6A0928C7D98A7"
+    "8D777678919C9E7A8788838E68576776715C5F68504F4D485855595A7568837C72988CA7B1B8989684A1AAA4988C9C93"
+    "9680796E878C7B948381726F8678676B63785B7453696953544D49464F748A9474708F788F87A688A0968778999A888B"
+    "A38C917E768F9984746C82877E75848F98907660746C75556A5A6B746545645E715E53716B61697C697D858E8098AAB6"
+    "9FA79AA586A0B1A1999694789C867A6F7190756A837461747A787E5F767751414B50473A443B526E58677B68869E8E8B"
+    "A29E96B0B59F8F8B8EADB2BAB8B88B8EA8B4948D968B8F767E856C648D95A0919193915E65515E4C526C685259597A67"
+    "6176647A9C96878D958379757C86837E7286A0A09D9F869892949993877C75827F88696C8970746F5E7C606D4D365B53"
+    "394149624B4977846A6C708893A9B4A8B0B4B8A8B2B2BE93AB809A9B96B0A596A6B3A996918D9C8680867C7085907D6E"
+    "534B3B4C5539604E677586615F805B4D6B789CA7A0BBABA4AB9C929C91B1AFA48282848F95ACBEA7999FB99C99A9857C"
+    "A1A7936C89878C9793714C414A4D3A314C59527B7B576081758B6B71999EA78C949B8B9C9CBBAE9B7E7194796B6980A0"
+    "A2B0856B9185988770695783806B655B3C6562796060462C5E745C7B886D789A8DA989859C8682A8A0B294808277A890"
+    "967A8986866E67958B7E74757261847D6A86655F815D5E788054495D4D6F496D60474D3B5F537F82766A81739D7E8B95"
+    "87A597A4A3908B726C9A8A9B7B8C878E846D7472688F8181A6ACB4B47B6747646F5A525E6647644E583D2C61717B503D"
+    "4148566657658777A1A3AF9291A3926F9CAE91709DA17974689681ADB6879E91A5B38F6B99849E959294826A3C564C4D"
+    "6E405C33546F55618B8A856E5765736B716790A2897D8C8EB59A88AD859286A7A3B28B9FA49CB0BF8D817F705B5F587A"
+    "73524F564F3823125765375377693F4C50415A3E7C8990AFAA897A6B5B90B0947D96B3C794ACBCBC9B7FA6908A968EB0"
+    "90708A9CB3B4C2CBA7936A5D6B46624247733E1F30234A2356747F69566F726F69728BA7BE8D8087958A78657080B3C7"
+    "CDD9DEC4C88BA1A7909CC3AEB2968AB17A6B8A835E796B7265656554312459552E5C3F253F374A5C4C644C667C5D6C59"
+    "71A2A0AEB987BABC87AB977AB0A8B788A87A747D63887A7B9E97BAB3C3AFC0C383937486848D5147607D77384A273E62"
+    "396F765846578588634B498670877C9A8E73A6A2ADBDD188816C82AEBE8373A4B19F9D80AE9CBDB57F78689A955E4A4E"
+    "576253461E3C34132A662F1F483B374C455F6C9CBA7584A1BABFB6B29883A8C1D4C59BB0B9A8AC949B926F777ABAAB9A"
+    "867A7F6C559790888D74583D41416463835A7A69321F3B70526B5A7D475586685A40424F806D766988B1B187A4C8B87F"
+    "A7C19D786A85B3B4D19D8EAFB7A4B39B737F61867B818B6D6E407C75964C59684922140C4421554D566267777C68886C"
+    "8CA3B18EA9CBAB8B92BE865F7795AF95C494AE7D5F5B5279937CBAA28172A0C790659577AC9593728B73567D425E2A47"
+    "3E662C413F708E80554541534B477D8F78B2859271A5C194ADC095848BB6859FA59AA2C595C0A3BED59EC5E5B07A65AE"
+    "71A97795614B6F4343787C8C9C452C5661273928351E0D66538455644B5E517F628F906A7081B49578B4CAC696766E58"
+    "4B737F948C6698AEAEAFBDE1E7D9B1938BBC9780745090495F87555D482E1C0B4B66813A59465F64528E4D7A9E9093BF"
+    "8A99AC92A792959FAB8D9D9C7C947DB3A3B5ABA38570B5B1AEADCA9D80B1A4AEC3D2D37D7195A25F3D331C285954491D"
+    "276A6D5751717F4A695B665157596141466F514F857470669E6E8EB58585ABAC95687C7FA58F90AAC9A99DABD59DD1CE"
+    "A7B08F618D797A7598984959514B6E524970554E4E6F727D62325E6A899B63543F835D498590618BA49866908896C8CF"
+    "D993849163B49383817AB7B6B1A5777AB5CAD89E78526F696C6C735C7B4979692A2539364534285A40617E786A987EA1"
+    "5E67835494618165A6A1B8A3ACB08B6FA476B185645496CAACB995C9CD9772A376B396809886946DA681A26689AB7A38"
+    "3A5433431A2C51455A295F30709BAC8B655A827DAA6A75A4A19A6753589DBA87B9728CC099C6BE7B788577A682B39873"
+    "957596BFBFAF788E6A916A84756C84563D7F5C7F916D3714562535421D311C3B4A453342372B347E7DA962A394AEA4AC"
+    "7FA1726648607A6FAA728C7591B5C1827799D58EAAC0D8B1D0B8DD8BC5A694655B88955F55372B242A71958F69586D86"
+    "827541567B89476D5A3E8A92A06797BCCCC4CACBB499B5C0CE98C5ADCF86C0C995BC8F7687798FC8CED4B5D0DFD9F2F1"
+    "C184A1C0979BB4B96267342161535E523C23255B5E3C16184A48618046693776514B94795F9B9CBC968FBEA5CD8AAF79"
+    "86534EA094B68C826487BCB29FD3EADE98B1A9DEB6C1C2A5A4B2CFAE8BB9699293826B7D948B87362C125E7E3C4D5622"
+    "305F6E50785A6966A39FAFAB89B9B6B385627EA7B991677BAE799F7570536072BCE2A190CE9C9199797A898ECFA282BE"
+    "A7C3B8BF8C5D8576757E88564577654052325B1F595A457C50391D46738370945B5579B0A7AAB692BDBD9181A78867A2"
+    "9B97A6C9867D5C738ABDC4BFAAB498CADDECA7BDD0BDDDEBDEDEC7D383969D936535547A4E2F20083C768055652A6146"
+    "17462A2D183B5A874B85554B7369637B61936D9FB5A362955C75795481A4A7959BA787BFEAECFFC5F0A1A78394B5C6B2"
+    "99797E715D8C887A55774D3D536B928C9DA28E83361F004E686C47412B55946A3A324389A38B59413B7E7DB7CBC9A5B9"
+    "7855778268604499AFD5EEC0CBACCCE19F72729B996FB4D1BA7FBDB278748FB79C9C69508A6A39532B1D31485867511E"
+    "4D1C3237586F4964796D4486864D46956B6893ADA6AF66489AB169464A997392BFB7D39A74539570BECA98C495A480B8"
+    "E0F69DCCC1D8BEBBB5C57C516E5E5E3168316C846833512F3515635C431C4F768C46423B6C43629CA356372E697D807A"
+    "738694B8B7BDCECEC27191B499BD84BCA3B58E8282816984CED0F0EDF5FFF9BC9A996C6AAED2A0B4BCC9C29F5C86616D"
+    "555A88474D5D58815C817B98482F2C703230629A60617D8D9DA6755E3B7159529C9E9A9F9CA5805440315049436BB4BB"
+    "94B78B6E7788B0AAC791D1B1D590C39AC7D6CD9C64589C6B85888E5A3A22735967643B15004A23694D663563423F502E"
+    "2E6A53537D5A464050567877A26081A476495E4761895C496756556D5749627CBDB68077ACB4D9F7FBAEE0CCA386C097"
+    "7271B4A2B37378695376643F8571441A474E1C3259563541536134648D8D9B6F945B45639356472D4C3C3A7581AD8B97"
+    "589B71767DAF99C3B280A97DBCA381BE9B948CAB798577B680A5939EAFC6958670BB8A6E8595BA735F4B6A68608C8898"
+    "A9678B642B68310D171D67836360818F8776453C647190AABF7A4C8C8A618265555B6F895885908696AD677593A6AB7E"
+    "BAC89795CC9B99D2EAB2CAB0C3D79F8C817F656179846486B9AA899A845B6335603D407C858F7F757793516B49346567"
+    "83958252284A7056351F2761383B4172A75F458DB4746875676B7362453B3E3A70937AA5B5989A7EBDB88475A6A0BF9E"
+    "C7DC9EB191B5CFD9A4799BA074627D58785D4F5662793D634237536667844C3B563C25215779809D9C6D57764463402B"
+    "503F85A389634861706787849B6547586A5D8168667696AE948FBFD9C88E96AD9674C1E2A6A9BAA380B2CBB6888D70B6"
+    "7C759E7155413E5E895B426D604E2F2A6E3B2F587B8D6D8C7A53526A7A4736794876604D455794618D6F537C6A535E8A"
+    "A59759848AAAC08FAAB5867A7572755E5FA397A8CAD0A3CFDBF4E8E6EAB7C4B0D29EAA9BC1A5C5D3DB95BDBCB2A86792"
+    "8776607E8B985E4C39212A114E361C0E493342446D90667190789697709288576D8F847B7197976C6562989B67985E76"
+    "748F825D749CAF91779CB68EBADBB9A5BADBA99A95B999AAAFC097CEECD1D8A1C7B6BFCCA1BD86576A95A9B590A38853"
+    "637B626647393F4B4C2B1326536E4D3F513C59855B6A7F8D91946E8FA8659580553E76865E687DA88297735D4F607C6F"
+    "5D5A4E53637D6E848CC2B2D5BD9AAC8E8274A5D6BBA9A69DB5A687B5B17AA8B2939AB592816A737F8AA0625579847777"
+    "597F6E593B2762783F3D4B544E7B62678D8777635F70896862615E8D84696187617C50493A745952414B7A91AEC1AABF"
+    "83AF9C7FA2BFA681B4C4C0DF9F81796CA1B491847E9FB4D6B2D3B39E8575AAC4B680635055774C5D71424C6D6B5E7C72"
+    "574E7886927B4C38416036657C72436F657677867398ABB29C786B5C8A989EA4B6A67F91707E608B836E9A6C9CA77B99"
+    "9AB8AD9CBF8CAD878476AFA9BEA2BCC399A4BC9FB39E9AC3D9E6BDB2BEBEA4B597B2966A855F764D8277815364564569"
+    "3C482F607C464D5269765E8259416D4B415553457C7388688E698E89A3A195879A835C8998959A747491ABB5808F8E82"
+    "6B5F7482787D8FAAAB8CB6A3CADFAAB2D4B9B8A586847C84A2AACBC6A9C6BBADBCB395977EA37C9F69485F4F5C446D74"
+    "788B998882482F3F71585F39467170814E433D6B4C7C62847A678E78835A7E9C6A8169545A7395A9B49E956D83827495"
+    "77615854739476828E958E9675697E7DA392B59D86989B98B79EB3C8B7B1CCC19C81727C6D8D8A7F86A7836965638A8D"
+    "795B423A6870516141504B385B6B654A605A68487147424C44395E876D5C715C5E746D57465F8A9B6B6F705C73738970"
+    "909885656D59778787A4738A9C7774627E978B9E92A592BAAA867AA1BEBD9DBEC49F9EB18D7D89B2CDACC2C3C8B6C5B5"
+    "C0AA8586837670757A645B6467626F555E516A727B6E56766B5D515267796D785C5E5A5556717D6257757C8181856D53"
+    "59487A7880979874695577857C70656D80969EA48D82769B7C6D6E98AA93AAB8A48DA69B87AEA6A0AA9B859197838FAD"
+    "A1B0B39A829DA59586A5B6959897866A6C7F8480655C5C615F7D5C7F63795F665D4364755D6F678158564D6073817769"
+    "7B5B556F6B8964675B494543535E686175748F6E70716B836B85746B777A6C5B8478647A7F7673908382A0908B7C929E"
+    "99958AA5A1B4A5B2938EB4B9BBB2AC998FA3AF9CA7909E8B938B937F8790797687878992897170837D83706B83867E5D"
+    "674D6F827F65765C716C4F6F68797A7381667E6C54584D4862555156587A8B919A838A73888D8B715D7D7B7D8B6E7B77"
+    "857C6B897786937C8981757093888B8D7892A0AE9D8E8EA2A9A1A393B0A9A8B59FAEA3B39994A2A19BA191937E998B9E"
+    "9998977E8F7F91959194828490725E62685954706757505F545C626164745873604F686C6D5F726774656D746C6D5B6C"
+    "77656E7A647A866962585A5463606168687A816A63575F5A7181927A677D7A90847C6E8E8C898897A199898CA29AA1A1"
+    "9EA2969EAF9898ADBC9CA5A9B4AA9693A2A9969EA2A3898B878F877A887E8C7F818B74806A8168766E626468675A635F"
+    "766B675D75686E786D75675A515D72646774695F68697D8672747060677C70757B677C6A677563665F685C5B5E5A585C"
+    "696278746D6A7D6C7C6E867F838F7C71838991878A8287858F8C8A968A9C9C938B959AA49E9CAB9EAFB4BABAA4ABA797"
+    "A8A5A7A08C9A8A848C81838C7B8476798083706A7F77736F767B7A71727065767F7E84777B6C73767E7F817078726B69"
+    "757D817E6E666E68696261706A79717D736D6D636A6B62757165796F6B63617075756F6D7F7885897782727D8687858B"
+    "7E827D7F7C888B9393949D9F9A939F978D8E99A4A3A3AAA9A19DA39B9199A1989DA4958D918F9CA3989B978A96887E81"
+    "787D7D898288888378747573777671747E716D64615F6572757C7D78756869686E666D6C6F6E687279786E737B828071"
+    "7B7B747D808277787471787974767E7B807C827374767A817E7A7B7A7D8375747E747D747B827C7C7981828582858E90"
+    "948B8B8A89918B8E949A8E8D9099929996969D93928E8C8E95968F96958E95989096978E868E91878B8D8B8C8F86888A"
+    "82828284807A7678737A7D767979727779746F6E747377716E6F76716D746F74706F74797776717271777A7C7A7B7575"
+    "7474787575747A7A79777C7E7B7A7D787673767A76767C7A797C7E7B777A7C7F7F7C7C7B7C7D81838582858185858785"
+    "8984888A888A878A8A89888C8D8A8E8C8B8C8D9091908E8B8A8C8D8C8F8D8B8B898C8B8B898787878688878482818183"
+    "8481828180807D7C7D7E7D7E7E7C7A7B7C7A797A797A7B7A7A7979797A7A7B7A7B7B7B7B7B7B7C7C7C7C7C7C7C7D7C7C"
+    "7D7D7D7D7D7D7D7E7E7E7E7E7E7E7F7F", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+DefConst('kRmWinSnd, {
+    sndFrameType: 'simpleSound,
+    samples: MakeBinaryFromHex(
+    "80808285878788898A8C8E8D887F7469615D5E62676969686B738195A9B9C1BFB6A99F98959189786047312729374B5F"
+    "6E777D838FA0B5C9D5D6CAB69E897B726D675C4C3C302D3649627B8E9AA0A4A9B2BDC7CAC4B49C816A5A52504F4D4842"
+    "3E4350668099ACB6B9B7B4B3B4B5B2A7957D644F423E41484E5355596270859DB2C1C6C3BAB0A69F99928675614D3E36"
+    "3842505E69727A8390A0B1C0C8C7BEAF9E8E827971685C4F433B3A425264778691999FA6AFB8BFC0B9AB988472655D58"
+    "544F4A47464C586A7F92A1ABAFB0B0B1B2B1ABA0907D69594E4A4A4D5154575D66748699A9B4B9B8B3ACA69F99908475"
+    "64544943454B545E677079838F9DABB6BCBBB4A99D91867D746A5F544A45464D586674818B939BA3ABB2B7B6AFA49586"
+    "786D645E59534F4D4E545F6E7D8C99A1A7AAACADADABA59B8D7E6E615954525354575B616A778594A1AAAFAFADA9A49E"
+    "978E8375685C534E4F525960687078828E9AA5ADB1B1ACA49B91887F766D6359524F50555D68737D878F979FA6ACAEAD"
+    "A79E93877C726A635D595554565B64707C88929AA0A4A7A8A8A59F968B7F7368615C5958595B5F656E7884909AA1A6A7"
+    "A7A4A09B948C82776C625B5857595D63697079828C969EA5A8A8A59F99918981786F675F5A57585C626A737B848C939A"
+    "A0A5A6A5A19A91887F766F68635E5B5B5D6169727B858D949A9EA1A2A29F9A938A80766E67635F5E5E6064697079838C"
+    "949A9EA0A09F9C97928A82797069635F5E5F62666C7279818A91989DA0A09E9B968F89817A726B65615F6062676D737B"
+    "828990969B9E9F9E9B968F888079736D6864626163676C737B82898F95999B9C9C99958F888179736D6865646465686D"
+    "737A81898F94989A9B9A97948F89827B746E69666565676A6F747A80878D9397999A9996928D88827B75706B68666668"
+    "6B70757B81868C919597989895928D87817B76716D6A6868696C70757B81868C909396979694918C87817C76726E6B6A"
+    "696B6D71757B80868B8F9294959493908C87827C77726F6C6B6B6C6E72767B80858A8E91939493918F8B86827D787470"
+    "6D6C6C6D6F73777B8084898D90929292908E8A86817D7975716F6E6D6E7073777B8084888C8E9091918F8D8A86817D79"
+    "7572706F6F707174777B8084888B8D8F908F8E8C8985827E7A7673717070717275787C7F83878A8C8E8E8E8D8B888582"
+    "7E7A7774737171727376797C7F8386898B8D8D8D8C8A8885817E7B7876747372737476797C7F8285888A8B8C8C8B8987"
+    "84817E7B79767574747475777A7C7F828587898A8B8B8A888684817E7C79777675757576787A7D7F82848688898A8989"
+    "878684817F7C7A787776767677797B7D7F8184858788898888878583817F7D7B797877777778797B7D7F818385868787"
+    "8787868483817F7D7B7A79787878797A7C7D7F8183848586868686858482817F7D7C7B7A7979797A7B7C7E7F81828384"
+    "85868585848382817F7E7C7B7B7A7A7A7B7B7D7E7F8082838484858584848382807F7E7D7C7B7B7B7B7B7C7D7E7F8081"
+    "828383848483838281807F7E7D7D7C7C7C7C7C7D7D7E7F8081828283838383828281807F7F7E7D7D7D7C7D7D7D7E7F7F"
+    "8081818282828282828181807F7F7E7E7D7D7D7D7D7E7E7F7F8080818181828281818180807F7F7F7E7E7E7E7E7E7E7F"
+    "7F7F8080808181818181818080807F7F7F7F7E7E7E7E7F7F7F7F7F8080808080808080808080807F7F7F7F7F7F7F7F7F"
+    "7F7F7F7F808080808080808080808080807F7F7F7F7F7F7F7F7F7F7F7F808080808080808080808080807F7F7F7F7F7F"
+    "7F7F7F7F80818385868687898B8983786C6564686C6E6D6E77889DAEB4AFA398928F897960453434445B6E797F8A9EBA"
+    "D1D9CCB1937D726C62503A2C2E44648397A0A4ACB9C8CDC1A58265544F4F4C443D40537395AFBABAB5B4B6B6AC937253"
+    "403B424C52555B6A84A4BECAC6B9AAA09A907E644936333E516370798496AEC3CDC7B59E8A7C736858453836445C7589"
+    "969DA6B2BFC5BEAA8F746259554F484244526A879FADB2B2B2B4B4AB997E634F46474C51545A677C96AEBCBEB7ADA59D"
+    "94846E57443D424F5D69737F8FA3B6C1C1B5A493857A6E604F423E46576C7E8C96A0ABB6BDBAAC97816F635B554E4849"
+    "52657C91A0A9ADAFB1B1AB9C87705D524E4F51545964768BA0AFB5B3ADA7A0978977625248484F59646E798899AAB6B9"
+    "B3A7998C817567594D474A566575838E99A4AEB5B4AB9C8A796D635B544E4E5461738695A0A6AAADADA99E8D7A695D56"
+    "5454565A63718395A3ABADABA7A1998D7E6D5D534F5259616A758291A0ABB0AEA79D92877B6F6256505057626F7B8792"
+    "9CA6ADAEA99E9082756B625A555357606E7E8C979FA4A8A9A69E928273675E5A58585C626D7C8B99A2A7A7A5A19A9083"
+    "75675D57575A6068717C8A97A2A8A9A59E958B8175695F585659616B76818B959FA5A8A69E94887C7269615B595A616B"
+    "78848F979EA2A4A39E94887B6F66615D5C5E636C778490999FA2A29F9A92887B6F655F5D5E61676F78848F99A0A3A29D"
+    "968E857B7067605C5D6269727C858F979EA2A19D958C82787068625E5F636A747E8890979C9F9F9C958B81766E676361"
+    "61656B747E8992989C9D9C99938A80766D66636264686E767F8992989C9D9B9690887F766E6763626569707881899197"
+    "9B9C9A958E867D756E686463656A727A828A91969A9B99948D857C746E696665676C737B838B9296999997928C847C74"
+    "6D696767696E747C848B9296989795908A837B746D6967686B70767D848B91959797938E88817A746E6A68696C71777E"
+    "858C91949695928D878079736E6B6A6B6D72787F868C91939494918C867F79736E6C6B6C6F747980868C909393928F8A"
+    "857F79736F6C6C6D71757B81878C909293918E89847E7873706D6D6F72777C82878C8F9191908D88837D7873706E6E70"
+    "73787D82878C8F90908E8B87827D7874716F707174797E83878B8E8F8F8D8A86817C787471707173767A7E83878B8D8E"
+    "8E8C8985807C787472717274777B7F83878A8D8D8D8B8884807B787573727375787C8084878A8C8C8C8A87837F7B7875"
+    "74737476797C8084878A8B8B8B8986827F7B7876747475777A7D818487898A8A898885827E7B7876757576787B7E8184"
+    "87888989888784817E7B7977767677797B7E818486888989888683817E7B79777777787A7C7F81848687888887858380"
+    "7E7B79787878797B7D7F818485878787868482807D7B7A7978797A7B7D7F8284858686868583827F7D7C7A7979797A7C"
+    "7E808283858586858483817F7D7C7B7A7A7A7B7D7E808283848585848382817F7D7C7B7B7B7B7C7D7F80818384848484"
+    "8382807F7E7C7C7B7B7C7D7E7F808182838383838281807F7E7D7C7C7C7C7D7E7F808182838383828281807F7E7D7D7C"
+    "7D7D7E7E7F808182828282828180807F7E7E7D7D7D7E7E7F7F808181828282818180807F7E7E7E7E7E7E7E7F80808181"
+    "8181818180807F7F7F7E7E7E7E7E7F7F808080818181818080807F7F7F7F7F7F7F7F7F7F808080808080808080807F7F"
+    "7F7F7F7F7F7F7F7F808080808080808080807F7F7F7F7F7F7F7F7F7F808080808080808080807F7F7F7F7F7F7F7F7F7F"
+    "80808080808080808081838585868889857C7069696D7070717B8DA2ACA89C928E8A7C62483D475E727B8292AFCCD5C2"
+    "A081726B5D442E2C456D8F9FA4ACBDCDC9AD8360504F4D443B43618BAEBCB9B4B5B8AD8E654439414D53566381A7C5CC"
+    "BFACA0998B6F4D3431435B6D78859DBACECCB59882766A5740323954758D99A2AFBFC8BC9F7C6358534C42404F6E91AA"
+    "B3B3B3B6B3A282604944494F53596C8BABBFC0B5A9A09683674A3B3E4E5F6D798AA3BBC6BFAA9483776853403A465F78"
+    "8B96A2B1BEBFB09479665C554B44485B7894A6ADAFB3B4AC977A5F4F4B4E5155607592ABB8B7AFA79F927C624C434855"
+    "626E7C90A7B9BEB4A39183766451444451667A8996A4B2BAB6A58D78695E554C4951657E94A2A9ADB1AFA48E75605451"
+    "515359677D96A9B1B0ABA49B8C765F4F4A505A64708094A8B4B5AB9D8F82736252494D5A6B7C8997A5B0B4AD9D89786A"
+    "5F564F4F5A6C82939EA6ABAEA99C887262595554575F6E8397A5ABABA7A19686725F5451565E68748497A7AFADA5998D"
+    "807060545055616F7D8A98A4ADAEA59686776B60575356617284929CA4A9A9A3958371645D59585B65748697A2A6A6A3"
+    "9D91816F6159575B626B788898A4A9A7A0968A7D6E6158565B66727F8B98A3A9A79E9184776B615A585D687685919BA2"
+    "A5A49C8F807167605C5C606A7988969EA2A29F988C7D6F635D5C5F666F7C8A97A0A4A19B92877B6D625C5C616A75818D"
+    "98A0A4A1998D82766B635D5D636D798690999FA19F968B7D7268625F60666F7C89949B9F9E9B93887B6F666161646A73"
+    "7F8B969D9F9D978F84796D656061666E78828D979D9F9B948A80766C65616268717C8690979C9D9992877C726A656365"
+    "6B747F8A92989B9A968F857970686565686E77818C94999A98938B82776E6865666A727A848D95999A9690877E756D68"
+    "65676D757E878F959898948D847B736C6867696F77818991959796928B8279716B68696C727A838B929696948F888077"
+    "706B696A6E757D858D929695928C857D756F6B6A6C71787F878E939594908A827B746E6B6B6E737A82898F9294928E88"
+    "8079726E6C6D70757C848A909293908C857E77716E6D6E72787E858B9092918E89837C76716E6E70747A80878C909190"
+    "8C87817A75716F6F71767C82888D8F908E8B857F7974716F7073787E84898D8F8F8D89837D7873717072757A80858A8D"
+    "8E8E8B87817C7773717173777C81868A8D8E8C8985807B7673727275797E83878B8D8D8B88837E7A76737374767A7F84"
+    "888B8C8B8986827D7975747475787C8085888B8B8A8884807C78757475767A7D8285888A8A8986837F7B78767576787B"
+    "7F8386888A898885827E7A78767677797C8083868889888784807D7A787777787A7D81848688888785837F7C7A787778"
+    "797C7E82848687878684817F7C7A7878797A7D7F82858687878583817E7B7A79797A7B7E8083858686868482807D7B7A"
+    "79797A7C7E81838585858583817F7D7B7A7A7A7B7D7F81838485858482807F7D7B7A7A7B7C7E8082838484848382807E"
+    "7D7B7B7B7C7D7F80828384848382817F7E7D7C7B7C7D7E7F81828383838382807F7E7D7C7C7C7D7E8081828283838281"
+    "807F7E7D7D7D7D7E7F8081828282828180807F7E7D7D7D7E7E7F80818182828181807F7F7E7E7D7E7E7F7F8081818181"
+    "8180807F7F7E7E7E7E7F7F8080818181818180807F7F7E7E7E7F7F7F80808081818080807F7F7F7F7F7F7F7F7F808080"
+    "80808080807F7F7F7F7F7F7F7F8080808080808080807F7F7F7F7F7F7F7F80808080808080807F7F7F7F7F7F7F7F7F80"
+    "808080808080807F7F7F7F7F808183848587847A706F7374758095A19B8F8A8570554E61767E89A5BFB8967A71624433"
+    "4C7D9BA3B2CBCA9D674F4F46394A80B2BDB5B6B899603A3D4E535C84B8CFBEA69B8A60352F4D6B788EB6D3C69E7F725C"
+    "3B2F4B7995A0B2C8C49B6C5752463C4F80AAB6B3B7B5966343434E515E85B3C6BAA89E89603B375067758EB4CCBF9E85"
+    "755D3E3550778F9DB1C5BE99715E54473F547FA3AFB2B7B393664B494E516085AEBEB6A99F8862413F5264748DB1C5BA"
+    "9E89775E423C53748A9AB0C1B9987663574843587E9DAAB0B6B0926A524D4F516285A9B7B2A99F886448455363728DAD"
+    "BEB59F8B795F464256728698AEBCB4977A68594A475B7D98A5AEB4AC906E585150536484A4B1AFA99F87664E4A556272"
+    "8CAAB8B19F8E7A614B4859708396ABB8AF977D6B5B4D4B5E7B93A1ACB2A98F715D55525566839FACACA89E8769534F57"
+    "61728BA6B2AD9F8F7B634F4D5B6E8194A8B3AB96806E5E504F60798F9EA9AFA68F746258545767829AA7AAA79C866C59"
+    "545862728AA2ADAA9E907C6554525D6E7F92A5AEA896827160545362788C9BA6ABA38E77665C565A698196A3A7A59B86"
+    "6E5D585A6372899EA8A69D907D6858565F6D7E90A2AAA495847363575764778998A4A8A08E7A695F595C6B80939FA4A3"
+    "998671625B5D6473879AA4A39C8F7E6B5D5A616D7D8E9EA6A1958575665B5B66768795A0A49D8E7C6C625C5F6C7F909B"
+    "A1A0978673655F5F66738697A0A09A8F7F6D615E636E7C8D9BA29E948677685F5F687685939DA19B8D7D6F655F626D7E"
+    "8D989E9E958676696262687484939C9E998E7F706461656E7C8B989E9C9386786B6262697683909A9D988D7F72676265"
+    "6F7D8B959B9B9486786C656469758390999B978D80726864676F7B89959A9992877A6E66656B76828E979A968C80746A"
+    "6667707C899298989286796F68676B75828E9698958C81746B6769707B8792979690867B7069686D76818C9497948B80"
+    "766D696A717C8790959590867B716B6A6D76818C9395938B81766E6A6C727B868F94948F867C726C6B6F77808A919491"
+    "8A8177706C6D737C858D92938E867C746E6C6F7780899092908A8178716D6E737B858D91918D867D746F6E717780888F"
+    "918F898179726E6F747C848B90908D867D76706F717880888D908E898279737070757B838A8E8F8C857E76727073787F"
+    "878C8F8D88827A747171757C83898D8E8B857E77737173787F868B8D8C88827B757273767C82888C8C8A857E78747374"
+    "797F858A8C8B87827B767374777C82878B8B89847F79757475797F84898B8A87827C777575777C82868A8A88847F7A76"
+    "75767A7F84888A8986827D787676787C8186898987847F7B7776777A7F8387898886817D797777797D8185878887837F"
+    "7B7877787B7F8386888785817D7A78787A7D8184868786837F7C7978797B7F8285878684817E7B79797A7D8083868685"
+    "83807C7A797A7C7F8284868584817E7B7A7A7B7D808385858482807D7B7A7B7C7F8184858583817E7C7B7B7C7E808284"
+    "848482807D7C7B7B7D7F8183848483817F7D7C7B7C7E808283838382807E7C7C7C7D7F8182838382817F7D7C7C7D7E80"
+    "8182838281807E7D7D7D7E7F8082828282807F7E7D7D7D7E808182828281807F7E7D7D7E7F8081828281807F7E7E7E7E"
+    "7F808081818180807F7E7E7E7E7F8081818181807F7F7E7E7E7F808081818180807F7F7E7E7F7F8080808080807F7F7F"
+    "7F7F7F808080808080807F7F7F7F7F7F8080808080807F7F7F7F7F7F7F8080808080807F7F7F7F7F7F8080808080807F"
+    "7F7F7F7F7F7F8080808080807F7F7F7F808183838581767276767B8E9A9189856F5861777F8FAEAD8B776D4F446B939C"
+    "AEC3A166524F3C5098BFB6B8B0723940515683C4CBAA9B81442B507082B0D6B98773572F3C7799A6C5C78F5C53453B67"
+    "A6B7B4BB9F5D3D4A505F99C7BDA6996E39395C718DBFCDA683704A30518297AECAB67D5D523F467CAAB1B7B78A52454D"
+    "506FA9C2B2A5905D384762749CC6BF9A82673F3A62869AB8C6A2735E4D3E578CA9B0BAAB77504C4D5682B2BAADA28250"
+    "3F52657DAAC4B1937E5B3C486E89A1BEBB926F5D48436894A7B2B89B6A514E4E6292B3B3AB9B724A47586989B3BDA68F"
+    "76514056758CA9BEAD876D58454E7798A8B5B18B63544F51709CB0AFA890654B4F5C7096B6B49F8A6C4B48617A93B0B9"
+    "A0806A53475C819AAAB5A67F61554F597EA1ADACA3845D4E54617AA0B4AB9A83624A51687F9BB3B1967B654F4D68879C"
+    "ADB199765F54516489A3ABAA9B785A52586785A6AFA5957B5B4D5A6E85A2B2A78E775F4E56728C9FAEAA8E705E545670"
+    "90A3AAA6906F59565C6F8FA7AAA08E72575360748DA6AE9F88715B515F7990A3ADA1856D5D555E7A95A3A8A086695A59"
+    "617896A7A69B876A5758667A94A8A897836C5856687F94A5A9987E6A5B58678197A3A6987E665B5C68819AA5A2967F65"
+    "595E6C8199A7A2917D67595D6F8498A5A39079675B5D6F8799A3A19077655D5F6F889CA29E8F78635C6271879CA49C8C"
+    "77635B6375889BA49C8975655C63768B9BA29C8973645F64768D9CA0998872625F67778D9DA0978672625F697A8D9CA0"
+    "968471635F697C8F9B9F96826F64616A7D909C9D94826E63636C7D919D9C92816E62636E7F909C9C907F6E63636F8191"
+    "9B9B8F7D6D64647082929B9A8F7C6C64667183939B988D7C6C64677383939B978B7B6C64687585939A978A796C656976"
+    "8693999689786B666A768794999488786B666C788794999386776B676D7A8894989285766B686D7B8994979184756B69"
+    "6F7B8A94969083756B69707C8A94968E82756B6A717E8B94958E81746B6A727F8B93948D80736C6B737F8C93938C7F73"
+    "6C6C74808C93928A7E736C6D75818C9392897D736C6E76828D9291897D726D6F77838D9290887C726D7078838D918F87"
+    "7C726E7079848D918E867B726E717A848D908D857A726F727B858D908D847A726F737B858D8F8C83797270747C868D8F"
+    "8B82797270757D868D8E8A82797271757E878D8E8981787372767E878C8D8881787372777F878C8C8880787373787F87"
+    "8C8C877F7873747880878C8B867F7874747980878B8A867E7874757A81878B8A857E7874757A81878B89847D7875767B"
+    "82878A89847D7875777C82878A88837D7876777C82878987837D7876787D83878987827C7876787D83878886827C7877"
+    "797E83878886817C78777A7E83878785817C78787A7E83868785807C79787B7F83868784807C79797B7F83868684807C"
+    "79797C7F838686837F7C797A7C80838585837F7C7A7A7C80838585827F7C7A7A7D80838584827F7C7A7B7D8083848482"
+    "7F7C7B7B7E80838484817E7C7B7C7E81838483817E7C7B7C7E81838483817E7C7C7C7E81838382817E7D7C7D7F818283"
+    "82807E7D7C7D7F81828382807E7D7D7D7F81828281807E7D7D7E7F81828281807E7D7D7E7F81828281807E7E7D7E7F81"
+    "818181807E7E7E7E7F818181807F7F7E7E7F80808181807F7F7E7E7F80808181807F7F7E7E7F80808180807F7F7F7F7F"
+    "80808080807F7F7F7F7F80808080807F7F7F7F7F80808080807F7F7F7F7F80808080807F7F7F7F7F80808080807F7F7F"
+    "7F7F80808080807F7F7F7F7F80808080807F7F7F", 'samples),
+    samplingRate: 11013.215,
+    dataType: 1,
+    compressionType: 0
+});
+
+// ---------------------------------------------------------------------
+//  Base (application) view, part 1: the screen and the pen.
+//
+//  g        the game, a frame that is saved as it is:
+//    p        heroes at the table: {hero, human, gold, pos, jail, pard, alive}
+//             jail: 0 free, or 1 + the tries so far;  pard: pardons held
+//    cur      whose turn it is;  round, limit: limit 0 is no limit
+//    own, lv, pawn   for each space: its owner or -1, towers (4 a castle),
+//             true when pawned;  ask: the round of the last trade asked for it
+//    phase    'roll 'dice 'move 'buy 'auction 'card 'debt 'rest 'over
+//             'lands 'trade 'tradeask;  ret: where the last three go back to
+//    d1, d2, ticks    dice, and how long they still tumble
+//    dbl, again       doubles in a row, and whether to roll again
+//    steps, dir       what is left of a move
+//    dragon, hoard    the dragon's space, the gold in the Moonwell
+//    deck, deckpos    the order of both kinds of cards, and the next ones
+//    card     [kind, number] of the card on show
+//    debt, debtto     what is owed, and to whom (-1 the Moonwell)
+//    au       auction: {sp, bid, who, cur, inn}
+//    tr       trade: {src, dst, gold (from src), sel}
+//    sel      the space whose deed is shown, or nil
+//    tried, scan      how far the Newton is in looking for a trade
+//    log      what happened, newest last
+//    winner
+//  gToken   changes whenever the game goes on; timers from before see that
+//           theirs is out of date and do nothing
+//  gShown   what each space on the screen looks like now, as a number
+// ---------------------------------------------------------------------
+
+DefConst('kRmBase, {
+    viewClass: clView,
+    viewFlags: vApplication + vVisible + vClickable,
+    viewFormat: vfFillWhite + vfFrameBlack + vfPen(2),
+    viewJustify: 0,
+    viewBounds: {left: 0, top: 0, right: 240, bottom: 320},
+    ReorientToScreen: ROM_DefRotateFunc,
+
+    stepChildren: [kRmStatusView, kRmBoardView, kRmPlayersView, kRmInfoButton,
+                   kRmBtn0, kRmBtn1, kRmBtn2, kRmBtn3, kRmBtn4, kRmBtn5, kRmBtn6, kRmCloseBox],
+
+    // ---------------- view lifecycle ----------------
+
+    viewSetupFormScript: func()
+    begin
+        local b := GetAppParams();
+        self.rmBase := self;
+        self.views := Clone({});
+        self.viewBounds := RelBounds(b.appAreaLeft, b.appAreaTop,
+                                     b.appAreaWidth, b.appAreaHeight);
+        self.gLayout := nil;
+        self.gCells := nil;
+        self.gShown := nil;
+        self.gLines := nil;
+        self.gTally := nil;
+        self.gActs := nil;
+        self.gSure := nil;
+        self.gToken := 0;
+        self.gReady := nil;
+        self.gFirst := nil;
+        :LoadPrefs();
+        if not self.g then
+        begin
+            self.gFirst := true;
+            :NewGame();
+        end;
+    end,
+
+    // Changing child views while the app is still opening makes the Newton
+    // skip its first full drawing, so that waits until just afterwards.
+    viewSetupDoneScript: func()
+    begin
+        AddDelayedSend(self, 'FirstPaint, [], 50);
+        nil;
+    end,
+
+    FirstPaint: func()
+    begin
+        if not self.views or not self.views.status then return nil;
+        self.gReady := true;
+        if self.gFirst then :OpenSeats();
+        :Resume();
+        :Dirty();
+    end,
+
+    viewDrawScript: func()
+    begin
+        local b := :LocalBox();
+        :DrawShape(MakeRect(b.left, b.top, b.right, b.bottom), kRmFrameStyle);
+    end,
+
+    viewQuitScript: func()
+    begin
+        self.gToken := self.gToken + 1;
+        self.gReady := nil;
+        if self.gTextSlip then self.gTextSlip:Close();
+        if self.gPrefsSlip then self.gPrefsSlip:Close();
+        if self.gSeatSlip then self.gSeatSlip:Close();
+        :SavePrefs();
+        self.views := nil;
+        self.g := nil;
+    end,
+
+    // The board is as wide as an upright screen; sideways it is as high as
+    // the screen, and everything else goes to the right of it.
+    Layout: func()
+    begin
+        local vb, w, h, x, cw, q, btns, step, size;
+        if self.gLayout then return self.gLayout;
+        vb := self.viewBounds;
+        w := vb.right - vb.left;
+        h := vb.bottom - vb.top;
+        btns := Array(7, nil);
+        if h >= 400 then
+        begin
+            x := (w - 313) div 2;
+            q := {bottomTop: h - 22, infoLeft: 6, btns: btns, cell: 28, corner: 44,
+                  board: RelBounds(x, 3, 313, 313),
+                  status: RelBounds(4, 318, w - 8, 15),
+                  players: RelBounds(4, 335, w - 8, 54), across: 3, rowHigh: 27};
+            step := (w - 54) div 3;
+            for i := 0 to 2 do btns[i] := RelBounds(30 + i * step, h - 22, step - 8, 14);
+            step := (w - 12) div 4;
+            for i := 0 to 3 do btns[3 + i] := RelBounds(9 + i * step, h - 42, step - 8, 14);
+        end
+        else
+        begin
+            size := 265;
+            x := size + 9;
+            cw := w - x - 6;                    // width of the column beside the board
+            q := {bottomTop: h - 22, infoLeft: x, btns: btns, cell: 24, corner: 36,
+                  board: RelBounds(4, (h - size) div 2, size, size),
+                  status: RelBounds(x, 5, cw, 15),
+                  players: RelBounds(x, 22, cw, 180), across: 1, rowHigh: 30};
+            step := (cw - 42) div 3;
+            for i := 0 to 2 do btns[i] := RelBounds(x + 24 + i * step, h - 22, step - 7, 14);
+            step := cw div 2;
+            for i := 0 to 3 do btns[3 + i] := RelBounds(x + 3 + i mod 2 * step, h - 64 + i div 2 * 20, step - 8, 14);
+        end;
+        self.gLayout := q;
+        return q;
+    end,
+
+    // left, top, width, height and side (0 below, 1 left, 2 above, 3 right)
+    // of every space; the lines between them belong to both
+    Cells: func()
+    begin
+        local q, c, k, far, list;
+        if self.gCells then return self.gCells;
+        q := :Layout();
+        c := q.cell;
+        k := q.corner;
+        far := k + 8 * c;
+        list := Array(kRmSpaces, nil);
+        list[0] := [far, far, k, k, 4];
+        list[9] := [0, far, k, k, 4];
+        list[18] := [0, 0, k, k, 4];
+        list[27] := [far, 0, k, k, 4];
+        for i := 1 to 8 do
+        begin
+            list[i] := [far - i * c, far, c, k, 0];
+            list[9 + i] := [0, far - i * c, k, c, 1];
+            list[18 + i] := [k + (i - 1) * c, 0, c, k, 2];
+            list[27 + i] := [far, k + (i - 1) * c, k, c, 3];
+        end;
+        self.gCells := list;
+        return list;
+    end,
+
+    SpaceAt: func(x, y)
+    begin
+        local b;
+        for i := 0 to kRmSpaces - 1 do
+        begin
+            b := :Cells()[i];
+            if x >= b[0] and x < b[0] + b[2] and y >= b[1] and y < b[1] + b[3] then return i;
+        end;
+        return nil;
+    end,
+
+    // ---------------- drawing ----------------
+
+    DrawCanvas: func(v, key)
+    begin
+        if not self.g then return nil;
+        if key = 'board then
+        begin
+            self.gShown := Array(kRmSpaces, nil);
+            for i := 0 to kRmSpaces - 1 do
+            begin
+                self.gShown[i] := :Looks(i);
+                :DrawSpace(v, i);
+            end;
+            :DrawMiddle(v);
+        end
+        else :DrawPlayers(v);
+        nil;
+    end,
+
+    DrawSome: func(v, cells, middle)
+    begin
+        if not self.g then return nil;
+        foreach i in cells do :DrawSpace(v, i);
+        if middle then :DrawMiddle(v);
+        nil;
+    end,
+
+    // everything about a space that can be seen, in one number
+    Looks: func(i)
+    begin
+        local g := self.g;
+        local n := g.own[i] + 1 + 8 * g.lv[i];
+        if g.pawn[i] then n := n + 40;
+        if :Ringed(i) then n := n + 80;
+        for j := 0 to Length(g.p) - 1 do
+            if g.p[j].alive and g.p[j].pos = i then n := n + 160 * kRmBits[j];
+        return n;
+    end,
+
+    Ringed: func(i)
+    begin
+        local g := self.g;
+        if g.phase = 'trade or g.phase = 'tradeask then return g.tr.sel[i];
+        return g.sel = i;
+    end,
+
+    DrawSpace: func(v, i)
+    begin
+        local g := self.g;
+        local b := :Cells()[i];
+        local l := b[0];
+        local t := b[1];
+        local w := b[2];
+        local h := b[3];
+        local side := b[4];
+        local own := g.own[i];
+        local bars, x, y, n, k, cols, rows, dx, dy;
+        v:DrawShape(MakeRect(l, t, l + w + 1, t + h + 1), kRmCellStyle);
+        if side = 4 then v:CopyBits(kRmCorners[kRmArt[i]], l + (w - 31) div 2, t + (h - 31) div 2, 0)
+        else
+        begin
+            // the strip along the inner edge shows the owner and the towers
+            if :Ownable(i) then
+            begin
+                x := l;
+                y := t;
+                if side = 1 then x := l + w - 11;
+                if side = 2 then y := t + h - 11;
+                if side = 0 or side = 2 then
+                begin
+                    n := MakeRect(x, y, x + w + 1, y + 12);
+                    if side = 0 then t := t + 11;
+                    h := h - 11;
+                end
+                else
+                begin
+                    n := MakeRect(x, y, x + 12, y + h + 1);
+                    if side = 3 then l := l + 11;
+                    w := w - 11;
+                end;
+                if g.pawn[i] then v:DrawShape(n, kRmPawnStyle) else v:DrawShape(n, kRmCellStyle);
+                if own >= 0 then
+                    if side = 0 or side = 2 then v:CopyBits(kRmLetters[g.p[own].hero], x + 1, y + 2, 1)
+                    else v:CopyBits(kRmLetters[g.p[own].hero], x + 2, y + 1, 1);
+                n := g.lv[i];
+                if n > 0 then
+                begin
+                    bars := Array(0, nil);
+                    if n = 4 then
+                    begin
+                        if side = 0 or side = 2 then x := x + 12 else y := y + 11;
+                        AddArraySlot(bars, MakeRect(x + 1, y + 5, x + 11, y + 10));
+                        for j := 0 to 2 do AddArraySlot(bars, MakeRect(x + 1 + j * 4, y + 2, x + 3 + j * 4, y + 6));
+                    end
+                    else for j := 0 to n - 1 do
+                        if side = 0 or side = 2 then AddArraySlot(bars, MakeRect(x + 12 + j * 4, y + 2, x + 15 + j * 4, y + 10))
+                        else AddArraySlot(bars, MakeRect(x + 2, y + 11 + j * 4, x + 10, y + 14 + j * 4));
+                    v:DrawShape(bars, kRmBlackStyle);
+                end;
+            end;
+            v:CopyBits(kRmEmblems[kRmArt[i]], l + (w - 19) div 2, t + (h - 19) div 2, 0);
+        end;
+        // the heroes here, from the bottom up
+        n := 0;
+        for j := 0 to Length(g.p) - 1 do if g.p[j].alive and g.p[j].pos = i then n := n + 1;
+        if n > 0 then
+        begin
+            cols := 2;
+            if side = 4 then cols := 3;
+            rows := (n + cols - 1) div cols;
+            dx := (w - 17) div (cols - 1);
+            dy := 15;
+            if rows > 1 then dy := Min(15, (h - 17) div (rows - 1));
+            k := 0;
+            for j := 0 to Length(g.p) - 1 do
+                if g.p[j].alive and g.p[j].pos = i then
+                begin
+                    x := g.p[j].hero;
+                    if g.p[j].human then x := x + 6;
+                    v:CopyBits(kRmTokens[x], l + 1 + k mod cols * dx, t + h - 15 - (rows - 1 - k div cols) * dy, 0);
+                    k := k + 1;
+                end;
+        end;
+        if :Ringed(i) then
+            v:DrawShape(MakeRect(b[0] + 1, b[1] + 1, b[0] + b[2], b[1] + b[3]), kRmRingStyle);
+        nil;
+    end,
+
+    // left, top and width of the square inside the spaces
+    Middle: func()
+    begin
+        local q := :Layout();
+        return [q.corner + 1, q.corner + 1, 8 * q.cell - 1];
+    end,
+
+    DrawMiddle: func(v)
+    begin
+        local g := self.g;
+        local m := :Middle();
+        local x := m[0];
+        local y := m[1];
+        local w := m[2];
+        local p := g.phase;
+        v:DrawShape(MakeRect(x, y, x + w, y + w), kRmLightStyle);
+        if p = 'over then return :DrawOver(v, x, y, w);
+        if p = 'auction then return :DrawAuction(v, x, y, w);
+        if p = 'trade or p = 'tradeask then return :DrawTrade(v, x, y, w);
+        if p = 'card then return :DrawCard(v, x, y, w);
+        if p = 'buy then return :DrawDeed(v, g.p[g.cur].pos, x, y, w);
+        if g.sel then return :DrawDeed(v, g.sel, x, y, w);
+        if p = 'lands then
+        begin
+            v:DrawShape(MakeText("Your lands", x, y + 40, x + w, y + 56), kRmTextBig);
+            return :DrawWrapped(v, "Tap one of your spaces to build, tear down, pawn or redeem. You need a whole set to build on it.", x + 20, y + 68, w - 40);
+        end;
+        if p = 'debt then
+        begin
+            v:DrawShape(MakeText("A debt to settle", x, y + 40, x + w, y + 56), kRmTextBig);
+            return :DrawWrapped(v, :Name(g.cur) && "owes" && g.debt && "and holds" && g.p[g.cur].gold & ". Pawn spaces or tear down towers to raise the rest.", x + 20, y + 68, w - 40);
+        end;
+        :DrawIdle(v, x, y, w);
+    end,
+
+    // the round, the dice, the dragon and the latest news
+    DrawIdle: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local t := "Round" && g.round;
+        local lines, n, top, dx, dy, b;
+        if g.limit > 0 then t := t && "of" && g.limit;
+        v:DrawShape(MakeText(t, x, y + 27, x + w, y + 41), kRmTextHead);
+        v:DrawShape(MakeText("Moonwell:" && g.hoard && "gold", x, y + 41, x + w, y + 53), kRmTextMid);
+        :DrawDice(v);
+        lines := :Lines();
+        top := y + 94;
+        n := (y + w - 26 - top) div 12;
+        for i := Max(0, Length(lines) - n) to Length(lines) - 1 do
+        begin
+            v:DrawShape(MakeText(lines[i], x + 26, top, x + w - 24, top + 12), kRmText9);
+            top := top + 12;
+        end;
+        // the dragon sits beside its space
+        b := :Cells()[g.dragon];
+        dx := Max(x, Min(x + w - 24, b[0] + (b[2] - 24) div 2));
+        dy := Max(y, Min(y + w - 24, b[1] + (b[3] - 24) div 2));
+        v:CopyBits(kRmDragons[0], dx, dy, 0);
+        nil;
+    end,
+
+    DrawDice: func(v)
+    begin
+        local m;
+        if not self.g then return nil;
+        m := :Middle();
+        :DrawDie(v, m[0] + m[2] div 2 - 34, m[1] + 58, self.g.d1);
+        :DrawDie(v, m[0] + m[2] div 2 + 4, m[1] + 58, self.g.d2);
+        nil;
+    end,
+
+    DrawDie: func(v, x, y, n)
+    begin
+        local pips := Array(0, nil);
+        v:DrawShape(MakeRoundRect(x, y, x + 30, y + 30, 8), kRmFrameStyle);
+        foreach a in kRmPips[n] do
+            AddArraySlot(pips, MakeOval(x + 5 + a mod 3 * 8, y + 5 + a div 3 * 8, x + 10 + a mod 3 * 8, y + 10 + a div 3 * 8));
+        v:DrawShape(pips, kRmBlackStyle);
+        nil;
+    end,
+
+    DrawRow: func(v, x, y, w, a, b)
+    begin
+        v:DrawShape(MakeText(a, x + 12, y, x + w - 50, y + 12), kRmText9);
+        v:DrawShape(MakeText(b & "", x + w - 76, y, x + w - 12, y + 12), kRmTextRight);
+        nil;
+    end,
+
+    DrawDeedHead: func(v, s, x, y, w)
+    begin
+        local k := kRmBoard[s][1];
+        local t := "Portal";
+        if k = kRmRealm then t := "Realm of the" && kRmSetNames[kRmBoard[s][2]];
+        if k = kRmGuild then t := "Guild";
+        v:CopyBits(kRmEmblems[kRmArt[s]], x + 6, y + 5, 0);
+        v:CopyBits(kRmEmblems[kRmArt[s]], x + w - 26, y + 5, 0);
+        v:DrawShape(MakeText(kRmBoard[s][0], x + 24, y + 3, x + w - 24, y + 17), kRmTextHead);
+        v:DrawShape(MakeText(t, x + 24, y + 17, x + w - 24, y + 29), kRmTextMid);
+        v:DrawShape(MakeLine(x + 8, y + 33, x + w - 8, y + 33), kRmCellStyle);
+        nil;
+    end,
+
+    DrawDeed: func(v, s, x, y, w)
+    begin
+        local g := self.g;
+        local k := kRmBoard[s][1];
+        local top := y + 37;
+        local t;
+        :DrawDeedHead(v, s, x, y, w);
+        if k = kRmRealm then
+        begin
+            :DrawRow(v, x, top, w, "Rent, bare land", :RentAt(s, 0, nil));
+            :DrawRow(v, x, top + 12, w, "Bare, with the set", :RentAt(s, 0, true));
+            :DrawRow(v, x, top + 24, w, "One tower", :RentAt(s, 1, true));
+            :DrawRow(v, x, top + 36, w, "Two towers", :RentAt(s, 2, true));
+            :DrawRow(v, x, top + 48, w, "Three towers", :RentAt(s, 3, true));
+            :DrawRow(v, x, top + 60, w, "Castle", :RentAt(s, 4, true));
+            :DrawRow(v, x, top + 78, w, "Tower or castle", kRmSetCost[kRmBoard[s][2]]);
+        end;
+        if k = kRmPortal then
+        begin
+            :DrawRow(v, x, top, w, "Rent, one portal", 25);
+            :DrawRow(v, x, top + 12, w, "Two portals", 50);
+            :DrawRow(v, x, top + 24, w, "Three portals", 100);
+            :DrawRow(v, x, top + 36, w, "All four portals", 200);
+        end;
+        if k = kRmGuild then
+        begin
+            :DrawRow(v, x, top, w, "Rent, one guild", "4 x dice");
+            :DrawRow(v, x, top + 12, w, "Both guilds", "10 x dice");
+        end;
+        :DrawRow(v, x, top + 90, w, "Price", kRmBoard[s][3]);
+        :DrawRow(v, x, top + 102, w, "Pawn / redeem", :PawnValue(s) && "/" && :RedeemCost(s));
+        if g.own[s] < 0 then t := "Unclaimed" else t := "Held by" && :Name(g.own[s]);
+        if g.pawn[s] then t := t & ", pawned";
+        v:DrawShape(MakeText(t, x + 4, y + w - 32, x + w - 4, y + w - 18), kRmTextHead);
+        if g.dragon = s then v:DrawShape(MakeText("The dragon is here: no rent!", x + 4, y + w - 18, x + w - 4, y + w - 6), kRmTextMid);
+        nil;
+    end,
+
+    DrawAuction: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local au := g.au;
+        local t := "No bids yet";
+        local n := 0;
+        local px, j;
+        :DrawDeedHead(v, au.sp, x, y, w);
+        v:DrawShape(MakeText("Auction", x, y + 40, x + w, y + 54), kRmTextHead);
+        :DrawRow(v, x, y + 58, w, "Price", kRmBoard[au.sp][3]);
+        if kRmBoard[au.sp][1] = kRmRealm then
+        begin
+            :DrawRow(v, x, y + 70, w, "Rent, bare land", :RentAt(au.sp, 0, nil));
+            :DrawRow(v, x, y + 82, w, "With a castle", :RentAt(au.sp, 4, true));
+        end;
+        if au.who >= 0 then t := :Name(au.who) && "bids" && au.bid;
+        v:DrawShape(MakeText(t, x, y + 102, x + w, y + 118), kRmTextBig);
+        v:DrawShape(MakeText(:Name(au.cur) && "to bid or pass", x, y + 122, x + w, y + 134), kRmTextMid);
+        for i := 0 to Length(g.p) - 1 do if au.inn[i] then n := n + 1;
+        px := x + (w - n * 24) div 2 + 4;
+        for i := 0 to Length(g.p) - 1 do if au.inn[i] then
+        begin
+            j := g.p[i].hero;
+            if g.p[i].human then j := j + 6;
+            v:CopyBits(kRmTokens[j], px, y + 146, 0);
+            if i = au.cur then v:DrawShape(MakeRect(px - 2, y + 164, px + 17, y + 167), kRmBlackStyle);
+            px := px + 24;
+        end;
+        nil;
+    end,
+
+    DrawCard: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local t := "Quest";
+        if g.card[0] = 1 then t := "Omen";
+        v:CopyBits(kRmBigs[6 + g.card[0]], x + (w - 48) div 2, y + 8, 0);
+        v:DrawShape(MakeText(t, x, y + 60, x + w, y + 76), kRmTextBig);
+        :DrawWrapped(v, kRmCards[g.card[0]][g.card[1]][0], x + 18, y + 86, w - 36);
+        v:DrawShape(MakeText("Drawn by" && :Name(g.cur), x, y + w - 22, x + w, y + w - 10), kRmTextMid);
+        nil;
+    end,
+
+    // what one side of a trade gives
+    DrawSide: func(v, q, gold, x, y, w)
+    begin
+        local g := self.g;
+        local n := 0;
+        local j := g.p[q].hero;
+        if g.p[q].human then j := j + 6;
+        v:CopyBits(kRmTokens[j], x, y, 0);
+        v:DrawShape(MakeText(kRmShort[g.p[q].hero], x + 18, y, x + w, y + 14), kRmTextBold);
+        for i := 0 to kRmSpaces - 1 do
+            if g.tr.sel[i] and g.own[i] = q then
+            begin
+                n := n + 1;
+                if n < 9 then v:DrawShape(MakeText(kRmBoard[i][0], x, y + 8 + n * 12, x + w, y + 20 + n * 12), kRmText9);
+            end;
+        if n > 8 then v:DrawShape(MakeText("and" && n - 8 && "more", x, y + 116, x + w, y + 128), kRmText9);
+        if gold > 0 then v:DrawShape(MakeText(gold && "gold", x, y + 128, x + w, y + 142), kRmTextBold);
+        if n = 0 and gold <= 0 then v:DrawShape(MakeText("nothing yet", x, y + 20, x + w, y + 32), kRmText9);
+        nil;
+    end,
+
+    // the boxes that change the gold in a trade
+    GoldBox: func(i)
+    begin
+        local m := :Middle();
+        local step := (m[2] - 12) div 4;
+        return [m[0] + 6 + i * step, m[1] + m[2] - 22, step - 4, 17];
+    end,
+
+    DrawTrade: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local half := w div 2;
+        local b;
+        :DrawSide(v, g.tr.src, g.tr.gold, x + 5, y + 5, half - 9);
+        :DrawSide(v, g.tr.dst, -g.tr.gold, x + half + 6, y + 5, half - 9);
+        v:DrawShape(MakeLine(x + half, y + 6, x + half, y + 142), kRmFaintStyle);
+        if g.phase = 'tradeask then
+        begin
+            v:DrawShape(MakeText(:Name(g.tr.dst) & ", do you accept?", x, y + w - 32, x + w, y + w - 18), kRmTextHead);
+            return nil;
+        end;
+        v:DrawShape(MakeText("Tap spaces to add them. Gold:", x, y + w - 38, x + w, y + w - 26), kRmTextMid);
+        for i := 0 to 3 do
+        begin
+            b := :GoldBox(i);
+            v:DrawShape(MakeRoundRect(b[0], b[1], b[0] + b[2], b[1] + b[3], 6), kRmCellStyle);
+            v:DrawShape(MakeText(kRmGoldText[i], b[0], b[1] + 2, b[0] + b[2], b[1] + 14), kRmTextMid);
+        end;
+        nil;
+    end,
+
+    DrawOver: func(v, x, y, w)
+    begin
+        local g := self.g;
+        local top := y + 82;
+        local t;
+        v:CopyBits(kRmBigs[g.p[g.winner].hero], x + (w - 48) div 2, y + 8, 0);
+        v:DrawShape(MakeText(:Name(g.winner) && "rules them all", x, y + 60, x + w, y + 76), kRmTextBig);
+        for i := 0 to Length(g.p) - 1 do
+        begin
+            if g.p[i].alive then t := :Wealth(i) else t := "ruined";
+            :DrawRow(v, x + 12, top, w - 24, :Name(i), t);
+            top := top + 14;
+        end;
+        nil;
+    end,
+
+    // one box for each hero: token, name, gold, spaces held
+    DrawPlayers: func(v)
+    begin
+        local g := self.g;
+        local q := :Layout();
+        local b := v:LocalBox();
+        local w := b.right div q.across;
+        local d := :Decider();
+        local p, x, y, t, n, j;
+        for i := 0 to Length(g.p) - 1 do
+        begin
+            p := g.p[i];
+            x := i mod q.across * w;
+            y := i div q.across * q.rowHigh;
+            if i = d and p.alive and g.phase <> 'over then v:DrawShape(MakeRoundRect(x, y, x + w - 2, y + q.rowHigh - 1, 6), kRmTurnStyle);
+            j := p.hero;
+            if p.human then j := j + 6;
+            v:CopyBits(kRmTokens[j], x + 3, y + 5, 1);
+            v:DrawShape(MakeText(kRmShort[p.hero], x + 21, y + 1, x + w - 40, y + 13), kRmText9);
+            if p.alive then
+            begin
+                v:DrawShape(MakeText(p.gold & "", x + w - 44, y, x + w - 5, y + 13), kRmTextGold);
+                n := 0;
+                foreach o in g.own do if o = i then n := n + 1;
+                t := n && "lands";
+                if n = 1 then t := "1 land";
+                if p.pard > 0 then t := t & ", pardon";
+                if p.jail > 0 then t := "in the dungeon";
+            end
+            else t := "ruined";
+            v:DrawShape(MakeText(t, x + 21, y + 13, x + w - 3, y + 25), kRmText9);
+        end;
+        nil;
+    end,
+
+    DrawSeats: func(v)
+    begin
+        local y, s;
+        for i := 0 to 5 do
+        begin
+            y := i * 33;
+            s := self.gSeats[i];
+            v:CopyBits(kRmFaces[i], 2, y + 1, 0);
+            v:DrawShape(MakeText(kRmHeroes[i] & "," && kRmClasses[i], 36, y + 1, 212, y + 15), kRmTextBold);
+            v:DrawShape(MakeText(kRmPerks[i], 36, y + 15, 212, y + 27), kRmText9);
+            v:DrawShape(MakeRoundRect(214, y + 5, 280, y + 25, 8), kRmCellStyle);
+            if s > 0 then v:CopyBits(kRmTokens[i + 6 * (2 - s)], 217, y + 7, 0);
+            v:DrawShape(MakeText(kRmSeatNames[s], 233, y + 8, 279, y + 20), kRmText9);
+            if i > 0 then v:DrawShape(MakeLine(2, y - 1, 284, y - 1), kRmFaintStyle);
+        end;
+        nil;
+    end,
+
+    // ---------------- text ----------------
+
+    // the text in lines no wider than this
+    Wrap: func(t, w)
+    begin
+        local list := Array(0, nil);
+        local line := "";
+        local at := 0;
+        local len := StrLen(t);
+        local next, word, longer;
+        while at < len do
+        begin
+            next := StrPos(t, " ", at);
+            if not next then next := len;
+            word := SubStr(t, at, next - at);
+            at := next + 1;
+            if StrLen(line) = 0 then longer := word else longer := line && word;
+            if StrLen(line) > 0 and StrFontWidth(longer, kRmFont) > w then
+            begin
+                AddArraySlot(list, line);
+                line := word;
+            end
+            else line := longer;
+        end;
+        AddArraySlot(list, line);
+        return list;
+    end,
+
+    DrawWrapped: func(v, t, x, y, w)
+    begin
+        foreach line in :Wrap(t, w) do
+        begin
+            v:DrawShape(MakeText(line, x - 8, y, x + w + 8, y + 13), kRmTextMid);
+            y := y + 14;
+        end;
+        nil;
+    end,
+
+    // the latest news in lines that fit between two dragons
+    Lines: func()
+    begin
+        local log := self.g.log;
+        if not self.gLines then
+        begin
+            self.gLines := Array(0, nil);
+            for i := Max(0, Length(log) - 8) to Length(log) - 1 do :AddLines(log[i]);
+        end;
+        return self.gLines;
+    end,
+
+    AddLines: func(t)
+    begin
+        foreach line in :Wrap(t, :Middle()[2] - 54) do AddArraySlot(self.gLines, line);
+        if Length(self.gLines) > 14 then ArrayRemoveCount(self.gLines, 0, Length(self.gLines) - 14);
+        nil;
+    end,
+
+    Say: func(t)
+    begin
+        local log := self.g.log;
+        AddArraySlot(log, t & "");
+        if Length(log) > kRmLogMax then ArrayRemoveCount(log, 0, 1);
+        if self.gLines then :AddLines(t);
+        nil;
+    end,
+
+    Sound: func(snd)
+    begin
+        if self.gSoundOff then return nil;
+        try PlaySound(snd); onexception |evt.ex| do nil;
+        nil;
+    end,
+
+    // ---------------- bringing the screen up to date ----------------
+
+    // draws the spaces that have changed, and the middle if asked to
+    PaintBoard: func(middle)
+    begin
+        local cells, n;
+        if not self.views or not self.gReady or not self.gShown then return nil;
+        cells := Array(0, nil);
+        for i := 0 to kRmSpaces - 1 do
+        begin
+            n := :Looks(i);
+            if n <> self.gShown[i] then
+            begin
+                self.gShown[i] := n;
+                AddArraySlot(cells, i);
+            end;
+        end;
+        if middle or Length(cells) > 0 then self.views.board:DoDrawing('PaintSome, [cells, middle]);
+        nil;
+    end,
+
+    Paint: func()
+    begin
+        local t;
+        if not self.views or not self.gReady then return nil;
+        :PaintBoard(true);
+        // the heroes' boxes only when something in them is new
+        t := :Decider() & "";
+        if self.g.phase = 'over then t := t && "over";
+        foreach p in self.g.p do t := t && p.gold && p.pard && p.jail;
+        foreach o in self.g.own do t := t & (o + 1);
+        if not self.gTally or not StrEqual(t, self.gTally) then self.views.players:Dirty();
+        self.gTally := t;
+        :UpdateUI();
+        nil;
+    end,
+
+    StatusText: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local q := :Decider();
+        local n := :Name(q);
+        if p = 'over then return n && "has won";
+        if p = 'dice then return n && "rolls...";
+        if p = 'move then return n && "rolled" && g.d1 + g.d2;
+        if not g.p[q].human then
+        begin
+            if p = 'card then return n && "draws a card";
+            if p = 'auction then return "Auction:" && n && "is thinking";
+            return n && "is thinking...";
+        end;
+        if p = 'roll and g.p[q].jail > 0 then return n & ": in the dungeon";
+        if p = 'roll then return n & ": your roll";
+        if p = 'buy then return n & ": claim it?";
+        if p = 'auction then return n & ": your bid";
+        if p = 'card then return n & ": a card";
+        if p = 'debt then return n && "owes" && g.debt;
+        if p = 'lands then return n & ": your lands";
+        if p = 'trade then return n & ": make an offer";
+        if p = 'tradeask then return n & ": a trade";
+        if g.again and g.p[q].jail = 0 then return n & ": doubles!";
+        return n & ": done?";
+    end,
+
+    // the buttons that a person has now, up to four of [text, action]
+    Acts: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local d := :Decider();
+        local q := g.p[d];
+        local s := g.sel;
+        local a := Array(0, nil);
+        if p = 'over then return [["New game", 'new]];
+        if not q.human or p = 'dice or p = 'move then return a;
+        if p = 'roll then
+        begin
+            if q.jail > 0 then
+            begin
+                if q.hero = kRmKnight then AddArraySlot(a, ["Walk free", 'ransom])
+                else if q.gold >= kRmRansom then AddArraySlot(a, ["Pay" && kRmRansom, 'ransom]);
+                if q.pard > 0 then AddArraySlot(a, ["Pardon", 'pardon]);
+                AddArraySlot(a, ["Try doubles", 'roll]);
+            end
+            else AddArraySlot(a, ["Roll", 'roll]);
+        end;
+        if p = 'buy then
+        begin
+            if q.gold >= kRmBoard[q.pos][3] then AddArraySlot(a, ["Claim," && kRmBoard[q.pos][3], 'buy]);
+            AddArraySlot(a, ["Auction", 'auction]);
+        end;
+        if p = 'auction then
+        begin
+            if q.gold >= g.au.bid + 10 then AddArraySlot(a, ["Bid" && g.au.bid + 10, 'bid10]);
+            if q.gold >= g.au.bid + 50 then AddArraySlot(a, ["Bid" && g.au.bid + 50, 'bid50]);
+            if q.gold >= g.au.bid + 100 then AddArraySlot(a, ["Bid" && g.au.bid + 100, 'bid100]);
+            AddArraySlot(a, ["Pass", 'pass]);
+        end;
+        if p = 'card then AddArraySlot(a, ["So be it", 'card]);
+        if p = 'debt then
+        begin
+            if q.gold >= g.debt then AddArraySlot(a, ["Pay" && g.debt, 'settle])
+            else
+            begin
+                AddArraySlot(a, ["Raise gold", 'lands]);
+                if self.gSure then AddArraySlot(a, ["Really?", 'ruin]) else AddArraySlot(a, ["Give up", 'sure]);
+            end;
+        end;
+        if p = 'rest then
+            if g.again and q.jail = 0 then AddArraySlot(a, ["Go again", 'endturn])
+            else AddArraySlot(a, ["End turn", 'endturn]);
+        if p = 'lands then
+        begin
+            if s then
+            begin
+                if :CanUp(d, s) then AddArraySlot(a, ["Build" && :BuildCost(d, s), 'up]);
+                if :CanDown(d, s) then AddArraySlot(a, ["Raze, +" & :RazeGain(s), 'down]);
+                if :CanPawn(d, s) then AddArraySlot(a, ["Pawn, +" & :PawnValue(s), 'pawn]);
+                if :CanRedeem(d, s) then AddArraySlot(a, ["Redeem" && :RedeemCost(s), 'redeem]);
+            end;
+            AddArraySlot(a, ["Done", 'done]);
+        end;
+        if p = 'trade then
+        begin
+            if :TradeValid() then AddArraySlot(a, ["Offer", 'offer]);
+            AddArraySlot(a, ["Partner", 'partner]);
+            AddArraySlot(a, ["Cancel", 'done]);
+        end;
+        if p = 'tradeask then
+        begin
+            AddArraySlot(a, ["Accept", 'accept]);
+            AddArraySlot(a, ["Decline", 'decline]);
+        end;
+        return a;
+    end,
+
+    UpdateUI: func()
+    begin
+        local a, t, p;
+        if not self.views or not self.gReady then return nil;
+        a := :Acts();
+        self.gActs := a;
+        SetValue(self.views.status, 'text, :StatusText());
+        foreach i, key in kRmActKeys do
+        begin
+            t := nil;
+            if i < Length(a) then t := a[i][0];
+            :SetButton(self.views.(key), t);
+        end;
+        p := self.g.phase;
+        t := (p = 'roll or p = 'rest) and self.g.p[self.g.cur].human;
+        if t then :SetButton(self.views.lands, "Lands") else :SetButton(self.views.lands, nil);
+        if t then :SetButton(self.views.trade, "Trade") else :SetButton(self.views.trade, nil);
+        nil;
+    end,
+
+    SetButton: func(b, t)
+    begin
+        if t then
+        begin
+            if not StrEqual(b.text, t) then SetValue(b, 'text, t);
+            if not Visible(b) then b:Show();
+        end
+        else if Visible(b) then b:Hide();
+        nil;
+    end,
+
+    // ---------------- the pen ----------------
+
+    Command: func(cmd, button)
+    begin
+        local gb;
+        if not self.g or not self.views then return nil;
+        if cmd = 'menu then
+        begin
+            gb := button:GlobalBox();
+            DoPopup(kRmMenu, gb.left, Max(0, gb.top - 14 * Length(kRmMenu)), self);
+            return nil;
+        end;
+        if cmd = 'lands or cmd = 'trade then return :DoAct(cmd);
+        foreach i, key in kRmActKeys do
+            if key = cmd and self.gActs then
+                if i < Length(self.gActs) then return :DoAct(self.gActs[i][1]);
+        nil;
+    end,
+
+    pickActionScript: func(index)
+    begin
+        if not self.views then return nil;
+        if index = 0 then :OpenSeats();
+        if index = 1 then :ShowLog();
+        if index = 2 then :ShowStandings();
+        nil;
+    end,
+
+    pickCancelledScript: func() nil,
+
+    CanvasTap: func(key, x, y)
+    begin
+        local g := self.g;
+        local s, p, b;
+        if not g or not self.views or key <> 'board then return nil;
+        p := g.phase;
+        if p = 'dice or p = 'move or p = 'over then return nil;
+        // the Newton needn't take its time
+        if not g.p[:Decider()].human then return :Step(self.gToken);
+        s := :SpaceAt(x, y);
+        if p = 'trade then
+        begin
+            if s then
+            begin
+                if (g.own[s] = g.tr.src or g.own[s] = g.tr.dst) and not :Built(s) then g.tr.sel[s] := not g.tr.sel[s];
+            end
+            else for i := 0 to 3 do
+            begin
+                b := :GoldBox(i);
+                if x >= b[0] and x < b[0] + b[2] and y >= b[1] - 3 then g.tr.gold := g.tr.gold + kRmGoldStep[i];
+            end;
+            return :Paint();
+        end;
+        if p = 'roll or p = 'rest or p = 'lands then
+        begin
+            if s then if not :Ownable(s) or g.sel = s then s := nil;
+            if s = g.sel then return nil;
+            g.sel := s;
+            return :Paint();
+        end;
+        nil;
+    end,
+
+    // ---------------- windows ----------------
+
+    ShowPages: func(title, pages)
+    begin
+        local slip;
+        if not self.views then return nil;
+        if self.gTextSlip then self.gTextSlip:Close();
+        self.gSlipTitle := title & "";
+        self.gPages := pages;
+        self.gPageNo := 0;
+        slip := BuildContext(kRmTextSlip);
+        slip.rmBase := self;
+        slip:Open();
+        self.gTextSlip := slip;
+        nil;
+    end,
+
+    PageButton: func()
+    begin
+        if self.gPageNo < Length(self.gPages) - 1 then return "Next";
+        return "OK";
+    end,
+
+    NextPage: func(btn)
+    begin
+        if self.gPageNo >= Length(self.gPages) - 1 then
+        begin
+            if self.gTextSlip then self.gTextSlip:Close();
+            return nil;
+        end;
+        self.gPageNo := self.gPageNo + 1;
+        if self.gPageView then SetValue(self.gPageView, 'text, self.gPages[self.gPageNo]);
+        SetValue(btn, 'text, :PageButton());
+    end,
+
+    ShowLog: func()
+    begin
+        local pages := Array(0, nil);
+        local log := self.g.log;
+        local t := "";
+        local many := 0;
+        for i := Length(log) - 1 to 0 by -1 do
+        begin
+            t := t & log[i] & "\n";
+            many := many + 1;
+            if many = 8 or i = 0 then
+            begin
+                AddArraySlot(pages, t);
+                t := "";
+                many := 0;
+            end;
+        end;
+        :ShowPages("What happened, newest first", pages);
+        nil;
+    end,
+
+    ShowStandings: func()
+    begin
+        local g := self.g;
+        local t := "";
+        for i := 0 to Length(g.p) - 1 do
+        begin
+            t := t & :Name(i) & "," && kRmClasses[g.p[i].hero] & ": ";
+            if g.p[i].alive then t := t & :Wealth(i) & "\n" else t := t & "ruined\n";
+        end;
+        :ShowPages("Standings", [t & "\nThis counts gold, the price of every space (half when pawned) and what was built. It decides who wins when the rounds run out."]);
+        nil;
+    end,
+
+    // The seats are changed in a copy, so that Cancel leaves the game alone
+    OpenSeats: func()
+    begin
+        local slip;
+        if self.gSeatSlip then return nil;
+        self.gOldSeats := Clone(self.gSeats);
+        self.gOldLimit := self.gLimit;
+        slip := BuildContext(kRmSeatSlip);
+        slip.rmBase := self;
+        slip:Open();
+        self.gSeatSlip := slip;
+        nil;
+    end,
+
+    CloseSeats: func()
+    begin
+        if self.gOldSeats then
+        begin
+            self.gSeats := self.gOldSeats;
+            self.gLimit := self.gOldLimit;
+        end;
+        if self.gSeatSlip then self.gSeatSlip:Close();
+        nil;
+    end,
+
+    // the game goes on where it waited
+    SeatsClosed: func()
+    begin
+        self.gSeatSlip := nil;
+        self.gSeatView := nil;
+        self.gOldSeats := nil;
+        if self.gReady then AddDelayedSend(self, 'GoOn, [self.gToken], 50);
+        nil;
+    end,
+
+    GoOn: func(token)
+    begin
+        if token = self.gToken and self.gReady and self.g then :Resume();
+        nil;
+    end,
+
+    SeatTap: func(i)
+    begin
+        if i < 0 or i > 5 then return nil;
+        self.gSeats[i] := (self.gSeats[i] + 1) mod 3;
+        if self.gSeatView then self.gSeatView:Dirty();
+        nil;
+    end,
+
+    LengthText: func()
+    begin
+        if self.gLimit = 0 then return "Last one standing";
+        return self.gLimit && "rounds";
+    end,
+
+    NextLength: func()
+    begin
+        if self.gLimit = 25 then self.gLimit := 40
+        else if self.gLimit = 40 then self.gLimit := 0
+        else self.gLimit := 25;
+        nil;
+    end,
+
+    StartGame: func()
+    begin
+        local n := 0;
+        foreach s in self.gSeats do if s > 0 then n := n + 1;
+        if n < 2 then
+        begin
+            GetRoot():Notify(kNotifyAlert, "NewtonRealms", "Fill at least two seats.");
+            return nil;
+        end;
+        self.gOldSeats := nil;
+        if self.gSeatSlip then self.gSeatSlip:Close();
+        :NewGame();
+        :SavePrefs();
+        :Resume();
+        nil;
+    end,
+
+    ShowPrefs: func()
+    begin
+        local slip;
+        if self.gPrefsSlip then return nil;
+        slip := BuildContext(kRmPrefsSlip);
+        slip.rmBase := self;
+        slip:Open();
+        self.gPrefsSlip := slip;
+        nil;
+    end,
+
+    PrefsApply: func()
+    begin
+        if self.gSoundBox then self.gSoundOff := not self.gSoundBox.viewValue;
+        if self.gFastBox then self.gFast := self.gFastBox.viewValue;
+        self.gSoundBox := nil;
+        self.gFastBox := nil;
+        :SavePrefs();
+    end,
+
+    // =================================================================
+    //  Part 2: the rules, and how the Newton plays.  All whole numbers;
+    //  they come out the same as in HollyRealms.
+    // =================================================================
+
+    Name: func(q) kRmHeroes[self.g.p[q].hero],
+
+    Ownable: func(s)
+    begin
+        local k := kRmBoard[s][1];
+        return k >= kRmRealm and k <= kRmGuild;
+    end,
+
+    // how many of these spaces belong to q
+    Count: func(q, list)
+    begin
+        local n := 0;
+        foreach s in list do if self.g.own[s] = q then n := n + 1;
+        return n;
+    end,
+
+    Whole: func(q, set) :Count(q, kRmSets[set]) = Length(kRmSets[set]),
+
+    // are there towers anywhere in this space's set?
+    Built: func(s)
+    begin
+        if kRmBoard[s][1] <> kRmRealm then return nil;
+        foreach i in kRmSets[kRmBoard[s][2]] do if self.g.lv[i] > 0 then return true;
+        return nil;
+    end,
+
+    RentAt: func(s, level, whole)
+    begin
+        local r := (kRmBoard[s][3] * 4 + 50) div 100 * 2 * kRmTimes[level];
+        if level = 0 and whole then r := r * 2;
+        return r;
+    end,
+
+    // what a visitor pays, with the roll that is on the dice
+    Rent: func(s, visitor)
+    begin
+        local g := self.g;
+        local q := g.own[s];
+        local k := kRmBoard[s][1];
+        local r, a, b;
+        if q < 0 or q = visitor or g.pawn[s] or g.dragon = s then return 0;
+        if k = kRmRealm then r := :RentAt(s, g.lv[s], :Whole(q, kRmBoard[s][2]))
+        else if k = kRmPortal then
+        begin
+            r := 25;
+            for i := 2 to :Count(q, kRmPortals) do r := r * 2;
+        end
+        else if :Count(q, kRmGuilds) = 2 then r := (g.d1 + g.d2) * 10
+        else r := (g.d1 + g.d2) * 4;
+        a := 10;
+        b := 10;
+        if g.p[visitor].hero = kRmRogue then a := 9;
+        if g.p[q].hero = kRmNecro then b := 11;
+        return (r * a * b + 50) div 100;
+    end,
+
+    BuildCost: func(q, s)
+    begin
+        local c := kRmSetCost[kRmBoard[s][2]];
+        if self.g.p[q].hero = kRmDwarf then c := c * 8 div 10;
+        return c;
+    end,
+
+    RazeGain: func(s) kRmSetCost[kRmBoard[s][2]] * 4 div 10,
+    PawnValue: func(s) kRmBoard[s][3] div 2,
+    RedeemCost: func(s) kRmBoard[s][3] * 55 div 100,
+
+    CanUp: func(q, s)
+    begin
+        local g := self.g;
+        local set := kRmBoard[s][2];
+        if g.own[s] <> q or kRmBoard[s][1] <> kRmRealm then return nil;
+        if g.lv[s] >= 4 or not :Whole(q, set) then return nil;
+        foreach i in kRmSets[set] do if g.pawn[i] or g.lv[i] < g.lv[s] then return nil;
+        return g.p[q].gold >= :BuildCost(q, s);
+    end,
+
+    CanDown: func(q, s)
+    begin
+        local g := self.g;
+        if g.own[s] <> q or kRmBoard[s][1] <> kRmRealm then return nil;
+        if g.lv[s] = 0 then return nil;
+        foreach i in kRmSets[kRmBoard[s][2]] do if g.lv[i] > g.lv[s] then return nil;
+        return true;
+    end,
+
+    CanPawn: func(q, s) self.g.own[s] = q and not self.g.pawn[s] and not :Built(s),
+
+    CanRedeem: func(q, s) self.g.own[s] = q and self.g.pawn[s] and self.g.p[q].gold >= :RedeemCost(s),
+
+    Gold: func(q, n)
+    begin
+        self.g.p[q].gold := self.g.p[q].gold + n;
+        nil;
+    end,
+
+    Up: func(q, s)
+    begin
+        local g := self.g;
+        :Gold(q, -:BuildCost(q, s));
+        g.lv[s] := g.lv[s] + 1;
+        :Sound(kRmBuildSnd);
+        if g.lv[s] = 4 then :Say(:Name(q) && "crowns" && kRmBoard[s][0] && "with a castle.")
+        else :Say(:Name(q) && "raises a tower at" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    Down: func(q, s)
+    begin
+        :Gold(q, :RazeGain(s));
+        self.g.lv[s] := self.g.lv[s] - 1;
+        :Sound(kRmPaySnd);
+        :Say(:Name(q) && "tears down work at" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    Pawn: func(q, s)
+    begin
+        :Gold(q, :PawnValue(s));
+        self.g.pawn[s] := true;
+        :Sound(kRmPaySnd);
+        :Say(:Name(q) && "pawns" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    Redeem: func(q, s)
+    begin
+        :Gold(q, -:RedeemCost(s));
+        self.g.pawn[s] := nil;
+        :Sound(kRmCoinSnd);
+        :Say(:Name(q) && "redeems" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    // gold and the face value of everything owned: decides timed games
+    Wealth: func(q)
+    begin
+        local g := self.g;
+        local v := g.p[q].gold;
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = q then
+            begin
+                if g.pawn[i] then v := v + :PawnValue(i) else v := v + kRmBoard[i][3];
+                if g.lv[i] > 0 then v := v + g.lv[i] * kRmSetCost[kRmBoard[i][2]];
+            end;
+        return v;
+    end,
+
+    // What all that q has is worth to the Newton, in tenths of gold: sets
+    // count for more than their parts
+    Portfolio: func(q)
+    begin
+        local g := self.g;
+        local own := g.own;
+        local v := g.p[q].gold * 10;
+        local n, w;
+        foreach set in kRmSets do
+        begin
+            n := 0;
+            w := 0;
+            foreach i in set do
+                if own[i] = q then
+                begin
+                    n := n + 1;
+                    w := w + kRmBoard[i][3];
+                    if g.pawn[i] then v := v - :RedeemCost(i) * 10;
+                end;
+            if n > 0 then
+                if n = Length(set) then v := v + w * 22
+                else if n > 1 then v := v + w * 13
+                else v := v + w * 10;
+        end;
+        n := 0;
+        foreach i in kRmPortals do
+            if own[i] = q then
+            begin
+                n := n + 1;
+                if g.pawn[i] then v := v - :RedeemCost(i) * 10;
+            end;
+        v := v + n * 200 * (8 + n * 2);
+        n := 0;
+        foreach i in kRmGuilds do
+            if own[i] = q then
+            begin
+                n := n + 1;
+                if g.pawn[i] then v := v - :RedeemCost(i) * 10;
+            end;
+        return v + n * 150 * (7 + n * 3);
+    end,
+
+    // what space s would be worth to q, in tenths
+    Worth: func(q, s)
+    begin
+        local a := :Portfolio(q);
+        local old := self.g.own[s];
+        local b;
+        self.g.own[s] := q;
+        b := :Portfolio(q);
+        self.g.own[s] := old;
+        return b - a;
+    end,
+
+    // ---------------- trades ----------------
+
+    TradeClear: func(a, b)
+    begin
+        local tr := self.g.tr;
+        tr.src := a;
+        tr.dst := b;
+        tr.gold := 0;
+        tr.sel := Array(kRmSpaces, nil);
+        nil;
+    end,
+
+    // the chosen spaces change hands; doing it twice puts them back
+    TradeSwap: func()
+    begin
+        local g := self.g;
+        local tr := g.tr;
+        for i := 0 to kRmSpaces - 1 do
+            if tr.sel[i] then
+                if g.own[i] = tr.src then g.own[i] := tr.dst else g.own[i] := tr.src;
+        nil;
+    end,
+
+    // what the spaces alone do for both sides, in tenths; gold comes on top
+    TradeGain: func()
+    begin
+        local tr := self.g.tr;
+        local a := :Portfolio(tr.src);
+        local b := :Portfolio(tr.dst);
+        :TradeSwap();
+        a := :Portfolio(tr.src) - a;
+        b := :Portfolio(tr.dst) - b;
+        :TradeSwap();
+        return [a, b];
+    end,
+
+    TradeValid: func()
+    begin
+        local g := self.g;
+        local n := 0;
+        foreach x in g.tr.sel do if x then n := n + 1;
+        if n = 0 then return nil;
+        if g.tr.gold > g.p[g.tr.src].gold then return nil;
+        if -g.tr.gold > g.p[g.tr.dst].gold then return nil;
+        return true;
+    end,
+
+    // would a Newton agree, when the two sides gain this much?
+    Agrees: func(a, b) b >= 100 and b * 100 >= a * 35,
+
+    TradeLikes: func()
+    begin
+        local gain;
+        if not :TradeValid() then return nil;
+        gain := :TradeGain();
+        return :Agrees(gain[0] - self.g.tr.gold * 10, gain[1] + self.g.tr.gold * 10);
+    end,
+
+    TradeAnswer: func(yes)
+    begin
+        local g := self.g;
+        local tr := g.tr;
+        if yes then
+        begin
+            :TradeSwap();
+            :Gold(tr.src, -tr.gold);
+            :Gold(tr.dst, tr.gold);
+            :Sound(kRmCoinSnd);
+            :Say(:Name(tr.src) && "and" && :Name(tr.dst) && "shake hands on a trade.");
+        end
+        else :Say(:Name(tr.dst) && "turns down the trade.");
+        g.phase := g.ret;
+        nil;
+    end,
+
+    NextPartner: func()
+    begin
+        local g := self.g;
+        local t := g.tr.dst;
+        repeat t := (t + 1) mod Length(g.p) until t <> g.cur and g.p[t].alive;
+        :TradeClear(g.cur, t);
+        nil;
+    end,
+
+    // ---------------- the course of a game ----------------
+
+    // It changes no views, so it can be used while the application opens.
+    NewGame: func()
+    begin
+        local g := Clone({p: nil, cur: 0, round: 1, limit: self.gLimit, own: nil, lv: nil, pawn: nil, ask: nil,
+                          phase: 'roll, ret: 'roll, d1: 3, d2: 4, ticks: 0, dbl: 0, again: nil, steps: 0, dir: 1,
+                          dragon: kRmLair, hoard: 50, deck: nil, deckpos: nil, card: nil, debt: 0, debtto: -1,
+                          au: nil, tr: nil, sel: nil, tried: nil, scan: 0, log: nil, winner: 0});
+        g.p := Array(0, nil);
+        for i := 0 to 5 do
+            if self.gSeats[i] > 0 then
+                AddArraySlot(g.p, {hero: i, human: self.gSeats[i] = 1, gold: kRmStartGold, pos: 0, jail: 0, pard: 0, alive: true});
+        g.own := Array(kRmSpaces, -1);
+        g.lv := Array(kRmSpaces, 0);
+        g.pawn := Array(kRmSpaces, nil);
+        g.ask := Array(kRmSpaces, -9);
+        g.log := Array(0, nil);
+        g.tr := {src: 0, dst: 0, gold: 0, sel: Array(kRmSpaces, nil)};
+        g.deck := [:Shuffled(), :Shuffled()];
+        g.deckpos := [0, 0];
+        g.cur := Random(0, Length(g.p) - 1);
+        self.g := g;
+        self.gLines := nil;
+        self.gSure := nil;
+        :Say("The heroes gather at the Gate." && :Name(g.cur) && "goes first.");
+        nil;
+    end,
+
+    Shuffled: func()
+    begin
+        local d := Array(12, 0);
+        local j, t;
+        for i := 0 to 11 do d[i] := i;
+        for i := 11 to 1 by -1 do
+        begin
+            j := Random(0, i);
+            t := d[i];
+            d[i] := d[j];
+            d[j] := t;
+        end;
+        return d;
+    end,
+
+    // who has to decide right now?
+    Decider: func()
+    begin
+        local g := self.g;
+        if g.phase = 'auction then return g.au.cur;
+        if g.phase = 'tradeask then return g.tr.dst;
+        if g.phase = 'over then return g.winner;
+        return g.cur;
+    end,
+
+    StartTurn: func()
+    begin
+        local g := self.g;
+        g.phase := 'roll;
+        g.dbl := 0;
+        g.again := nil;
+        g.tried := nil;
+        g.sel := nil;
+        // in case the Newton is reset while people play
+        if g.p[g.cur].human then :SavePrefs();
+        nil;
+    end,
+
+    GameOver: func(q)
+    begin
+        self.g.winner := q;
+        self.g.phase := 'over;
+        self.g.sel := nil;
+        :Say(:Name(q) && "rules them all.");
+        :Sound(kRmWinSnd);
+        :SavePrefs();
+        nil;
+    end,
+
+    NextPlayer: func()
+    begin
+        local g := self.g;
+        local old := g.cur;
+        local best, top, v;
+        repeat g.cur := (g.cur + 1) mod Length(g.p) until g.p[g.cur].alive;
+        if g.cur <= old then
+        begin
+            if g.limit > 0 and g.round >= g.limit then
+            begin
+                top := -1;
+                for i := 0 to Length(g.p) - 1 do
+                    if g.p[i].alive then
+                    begin
+                        v := :Wealth(i);
+                        if v > top then
+                        begin
+                            top := v;
+                            best := i;
+                        end;
+                    end;
+                return :GameOver(best);
+            end;
+            g.round := g.round + 1;
+        end;
+        :StartTurn();
+    end,
+
+    Finish: func()
+    begin
+        self.g.phase := 'rest;
+        nil;
+    end,
+
+    DragonFlies: func()
+    begin
+        local g := self.g;
+        local old := g.dragon;
+        repeat g.dragon := Random(0, kRmSpaces - 1) until g.dragon <> old and :Ownable(g.dragon);
+        :Sound(kRmDragonSnd);
+        :Say("The dragon settles on" && kRmBoard[g.dragon][0] & ". No rent there!");
+        nil;
+    end,
+
+    ToDungeon: func(q)
+    begin
+        self.g.p[q].pos := kRmDungeon;
+        self.g.p[q].jail := 1;
+        self.g.again := nil;
+        :Sound(kRmPaySnd);
+        :Say(:Name(q) && "is thrown in the dungeon.");
+        :Finish();
+    end,
+
+    // pay another hero, or into the Moonwell (-1)
+    Charge: func(amount, payee)
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        if q.gold < amount then
+        begin
+            g.debt := amount;
+            g.debtto := payee;
+            g.phase := 'debt;
+            :Say(:Name(g.cur) && "owes" && amount && "and has only" && q.gold & ".");
+            return nil;
+        end;
+        q.gold := q.gold - amount;
+        if payee >= 0 then :Gold(payee, amount) else g.hoard := g.hoard + amount;
+        :Sound(kRmPaySnd);
+        :Finish();
+    end,
+
+    // ---------------- auctions ----------------
+
+    AuctionStart: func(s)
+    begin
+        local g := self.g;
+        local inn := Array(Length(g.p), nil);
+        for i := 0 to Length(g.p) - 1 do inn[i] := g.p[i].alive;
+        g.au := {sp: s, bid: 0, who: -1, cur: g.cur, inn: inn};
+        g.phase := 'auction;
+        :Say(kRmBoard[s][0] && "goes to auction.");
+        nil;
+    end,
+
+    // after a bid or a pass: close the auction or ask the next one
+    AuctionNext: func()
+    begin
+        local g := self.g;
+        local au := g.au;
+        local n := 0;
+        foreach x in au.inn do if x then n := n + 1;
+        if n = 0 or (n = 1 and au.who >= 0) then
+        begin
+            if au.who >= 0 then
+            begin
+                :Gold(au.who, -au.bid);
+                g.own[au.sp] := au.who;
+                :Sound(kRmCoinSnd);
+                :Say(:Name(au.who) && "wins" && kRmBoard[au.sp][0] && "for" && au.bid & ".");
+            end
+            else :Say("No one wants" && kRmBoard[au.sp][0] & ".");
+            return :Finish();
+        end;
+        repeat au.cur := (au.cur + 1) mod Length(g.p) until au.inn[au.cur];
+        nil;
+    end,
+
+    Bid: func(add)
+    begin
+        local au := self.g.au;
+        au.bid := au.bid + add;
+        au.who := au.cur;
+        :Sound(kRmStepSnd);
+        :AuctionNext();
+    end,
+
+    // ---------------- moving ----------------
+
+    // the hero has arrived
+    Land: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local s := q.pos;
+        local k := kRmBoard[s][1];
+        local r, d;
+        if :Ownable(s) then
+        begin
+            if g.own[s] < 0 then
+            begin
+                g.phase := 'buy;
+                return nil;
+            end;
+            if g.own[s] = g.cur then return :Finish();
+            if g.dragon = s then
+            begin
+                :Say("The dragon scared the rent collector off." && :Name(g.cur) && "stays free.");
+                return :Finish();
+            end;
+            r := :Rent(s, g.cur);
+            if r = 0 then
+            begin
+                :Say(kRmBoard[s][0] && "is pawned: no rent.");
+                return :Finish();
+            end;
+            :Say(:Name(g.cur) && "owes" && :Name(g.own[s]) && r && "at" && kRmBoard[s][0] & ".");
+            return :Charge(r, g.own[s]);
+        end;
+        if k = kRmTax then
+        begin
+            :Say(:Name(g.cur) && "pays the" && kRmBoard[s][0] & ":" && kRmBoard[s][3] & ".");
+            return :Charge(kRmBoard[s][3], -1);
+        end;
+        if k = kRmCard then
+        begin
+            d := kRmBoard[s][2];
+            if g.deckpos[d] > 11 then
+            begin
+                g.deck[d] := :Shuffled();
+                g.deckpos[d] := 0;
+            end;
+            g.card := [d, g.deck[d][g.deckpos[d]]];
+            g.deckpos[d] := g.deckpos[d] + 1;
+            g.phase := 'card;
+            :Sound(kRmCardSnd);
+            return nil;
+        end;
+        if s = kRmLair then return :ToDungeon(g.cur);
+        if s = kRmWell and g.hoard > 0 then
+        begin
+            q.gold := q.gold + g.hoard;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "finds" && g.hoard && "gold in the Moonwell.");
+            g.hoard := 0;
+        end;
+        :Finish();
+    end,
+
+    Go: func(n, dir)
+    begin
+        self.g.steps := n;
+        self.g.dir := dir;
+        self.g.phase := 'move;
+        nil;
+    end,
+
+    // one space on
+    MoveStep: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local n := kRmGateGold;
+        q.pos := (q.pos + g.dir + kRmSpaces) mod kRmSpaces;
+        g.steps := g.steps - 1;
+        if q.pos = 0 and g.dir = 1 then
+        begin
+            if q.hero = kRmElf then n := n + 40;
+            q.gold := q.gold + n;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "passes the Gate and collects" && n & ".");
+        end
+        else :Sound(kRmStepSnd);
+        if g.steps <= 0 then :Land();
+        nil;
+    end,
+
+    CardApply: func()
+    begin
+        local g := self.g;
+        local c := kRmCards[g.card[0]][g.card[1]];
+        local what := c[1];
+        local v := c[2];
+        local q := g.p[g.cur];
+        local n := 0;
+        local t;
+        if what = 'gold and v < 0 then
+        begin
+            :Say(:Name(g.cur) && "loses" && -v & ".");
+            return :Charge(-v, -1);
+        end;
+        if what = 'gold then
+        begin
+            if q.hero = kRmWizard then v := v * 3 div 2;
+            q.gold := q.gold + v;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "gains" && v & ".");
+            return :Finish();
+        end;
+        if what = 'goto then return :Go((v - q.pos + kRmSpaces) mod kRmSpaces, 1);
+        if what = 'back then return :Go(v, -1);
+        if what = 'portal then
+        begin
+            repeat n := n + 1 until kRmBoard[(q.pos + n) mod kRmSpaces][1] = kRmPortal;
+            return :Go(n, 1);
+        end;
+        if what = 'dungeon then return :ToDungeon(g.cur);
+        if what = 'pardon then
+        begin
+            q.pard := q.pard + 1;
+            :Say(:Name(g.cur) && "tucks away a royal pardon.");
+        end;
+        if what = 'tribute then
+        begin
+            for i := 0 to Length(g.p) - 1 do
+                if i <> g.cur and g.p[i].alive then
+                begin
+                    t := Min(v, g.p[i].gold);
+                    :Gold(i, -t);
+                    n := n + t;
+                end;
+            q.gold := q.gold + n;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "collects" && n && "in tribute.");
+        end;
+        if what = 'repair then
+        begin
+            for i := 0 to kRmSpaces - 1 do if g.own[i] = g.cur then n := n + g.lv[i] * v;
+            if n > 0 then
+            begin
+                :Say(:Name(g.cur) && "pays" && n && "for repairs.");
+                return :Charge(n, -1);
+            end;
+        end;
+        if what = 'dragon then :DragonFlies();
+        :Finish();
+    end,
+
+    // the dice have come to rest
+    Rolled: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local double := g.d1 = g.d2;
+        if q.jail > 0 then
+        begin
+            g.again := nil;
+            if double then
+            begin
+                q.jail := 0;
+                :Say(:Name(g.cur) && "rolls doubles and slips out of the dungeon!");
+                return :Go(g.d1 + g.d2, 1);
+            end;
+            q.jail := q.jail + 1;
+            if q.jail > 3 then
+            begin
+                q.jail := 0;
+                :Say("The jailer gives up on" && :Name(g.cur) & ". Free from next turn.");
+            end
+            else :Say(:Name(g.cur) && "stays locked up.");
+            return :Finish();
+        end;
+        g.again := double;
+        if double then
+        begin
+            g.dbl := g.dbl + 1;
+            if g.dbl = 3 then
+            begin
+                :Say("Three doubles in a row! Witchcraft!");
+                return :ToDungeon(g.cur);
+            end;
+            :DragonFlies();
+        end;
+        :Go(g.d1 + g.d2, 1);
+    end,
+
+    Bankrupt: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local n := 0;
+        local last;
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = g.cur then
+            begin
+                if g.lv[i] > 0 then q.gold := q.gold + g.lv[i] * :RazeGain(i);
+                g.lv[i] := 0;
+                g.own[i] := g.debtto;
+                if g.debtto < 0 then g.pawn[i] := nil;
+            end;
+        if g.debtto >= 0 then
+        begin
+            :Gold(g.debtto, q.gold);
+            g.p[g.debtto].pard := g.p[g.debtto].pard + q.pard;
+        end;
+        q.gold := 0;
+        q.pard := 0;
+        q.alive := nil;
+        :Say(:Name(g.cur) && "is ruined and leaves the realms.");
+        for i := 0 to Length(g.p) - 1 do
+            if g.p[i].alive then
+            begin
+                n := n + 1;
+                last := i;
+            end;
+        if n = 1 then return :GameOver(last);
+        :NextPlayer();
+    end,
+
+    // ---------------- what people and the Newton can do ----------------
+
+    // a button: the action, and then on with the game
+    DoAct: func(act)
+    begin
+        if act = 'new then return :OpenSeats();
+        if act = 'sure then self.gSure := true
+        else
+        begin
+            self.gSure := nil;
+            :Act(act);
+        end;
+        :Resume();
+        nil;
+    end,
+
+    Act: func(act)
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        if act = 'roll then
+        begin
+            g.phase := 'dice;
+            g.ticks := 5;
+            g.sel := nil;
+            :Sound(kRmDieSnd);
+            return nil;
+        end;
+        if act = 'ransom then
+        begin
+            if q.hero = kRmKnight then :Say(:Name(g.cur) && "gives his word and walks free.")
+            else
+            begin
+                q.gold := q.gold - kRmRansom;
+                g.hoard := g.hoard + kRmRansom;
+                :Say(:Name(g.cur) && "pays the ransom.");
+                :Sound(kRmPaySnd);
+            end;
+            q.jail := 0;
+            return nil;
+        end;
+        if act = 'pardon then
+        begin
+            q.pard := q.pard - 1;
+            q.jail := 0;
+            :Say(:Name(g.cur) && "shows a royal pardon.");
+            return nil;
+        end;
+        if act = 'buy then
+        begin
+            q.gold := q.gold - kRmBoard[q.pos][3];
+            g.own[q.pos] := g.cur;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "claims" && kRmBoard[q.pos][0] && "for" && kRmBoard[q.pos][3] & ".");
+            return :Finish();
+        end;
+        if act = 'auction then return :AuctionStart(q.pos);
+        if act = 'bid10 then return :Bid(10);
+        if act = 'bid50 then return :Bid(50);
+        if act = 'bid100 then return :Bid(100);
+        if act = 'pass then
+        begin
+            g.au.inn[g.au.cur] := nil;
+            return :AuctionNext();
+        end;
+        if act = 'card then return :CardApply();
+        if act = 'settle then return :Charge(g.debt, g.debtto);
+        if act = 'ruin then return :Bankrupt();
+        if act = 'endturn then
+        begin
+            g.sel := nil;
+            if g.again and q.jail = 0 then
+            begin
+                g.phase := 'roll;
+                return nil;
+            end;
+            return :NextPlayer();
+        end;
+        if act = 'lands then
+        begin
+            g.ret := g.phase;
+            g.phase := 'lands;
+            return nil;
+        end;
+        if act = 'up then return :Up(g.cur, g.sel);
+        if act = 'down then return :Down(g.cur, g.sel);
+        if act = 'pawn then return :Pawn(g.cur, g.sel);
+        if act = 'redeem then return :Redeem(g.cur, g.sel);
+        if act = 'done then
+        begin
+            g.phase := g.ret;
+            g.sel := nil;
+            return nil;
+        end;
+        if act = 'trade then
+        begin
+            g.ret := g.phase;
+            g.phase := 'trade;
+            g.sel := nil;
+            g.tr.dst := g.cur;
+            return :NextPartner();
+        end;
+        if act = 'partner then return :NextPartner();
+        if act = 'offer then
+        begin
+            g.phase := 'tradeask;
+            return nil;
+        end;
+        if act = 'accept then return :TradeAnswer(true);
+        if act = 'decline then return :TradeAnswer(nil);
+        nil;
+    end,
+
+    // Go on from whatever state the game is in: after each step, after
+    // starting a game and after opening the application
+    Resume: func()
+    begin
+        self.gToken := self.gToken + 1;
+        if not self.views or not self.gReady then return nil;
+        :Paint();
+        :Schedule();
+        nil;
+    end,
+
+    Schedule: func()
+    begin
+        local wait := :Pause();
+        if wait and not self.gSeatSlip then AddDelayedSend(self, 'Step, [self.gToken], wait);
+        nil;
+    end,
+
+    // how long until the next thing happens by itself, or nil
+    Pause: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local t;
+        if p = 'over then return nil;
+        if p = 'dice then return 90;
+        if p = 'move then if self.gFast then return 20 else return 110;
+        if g.p[:Decider()].human then return nil;
+        if p = 'rest and g.tried and g.scan < kRmSpaces then return 10;
+        t := 700;
+        if p = 'card then t := 2400;
+        if p = 'buy or p = 'tradeask then t := 1200;
+        if self.gFast then t := t div 4;
+        return t;
+    end,
+
+    // the next thing that happens by itself
+    Step: func(token)
+    begin
+        local g := self.g;
+        if token <> self.gToken or not self.views or not g or self.gSeatSlip then return nil;
+        self.gToken := self.gToken + 1;
+        if g.phase = 'dice then
+        begin
+            g.ticks := g.ticks - 1;
+            if self.gFast then g.ticks := 0;
+            g.d1 := Random(1, 6);
+            g.d2 := Random(1, 6);
+            self.views.board:DoDrawing('PaintDice, []);
+            if g.ticks > 0 then return :Schedule();
+            :Rolled();
+            return :Resume();
+        end;
+        if g.phase = 'move then
+        begin
+            :MoveStep();
+            if g.phase <> 'move then return :Resume();
+            :PaintBoard(nil);
+            return :Schedule();
+        end;
+        if g.phase = 'over or g.p[:Decider()].human then return nil;
+        if g.phase = 'rest and g.tried and g.scan < kRmSpaces then
+        begin
+            // nothing on the screen changes while it looks for a trade
+            :Think();
+            if g.phase = 'rest then return :Schedule();
+            return :Resume();
+        end;
+        g.sel := nil;
+        :Newton();
+        :Resume();
+        nil;
+    end,
+
+    // ---------------- how the Newton plays ----------------
+
+    Newton: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local q := g.p[g.cur];
+        local price, top, me;
+        if p = 'roll then
+        begin
+            if q.jail > 0 then
+            begin
+                if q.hero = kRmKnight then return :Act('ransom);
+                if q.pard > 0 then return :Act('pardon);
+                if q.gold > 400 then return :Act('ransom);
+            end;
+            return :Act('roll);
+        end;
+        if p = 'buy then
+        begin
+            price := kRmBoard[q.pos][3];
+            if q.gold - price >= 40 then return :Act('buy);
+            if q.gold >= price then if :Worth(g.cur, q.pos) > price * 15 then return :Act('buy);
+            return :Act('auction);
+        end;
+        if p = 'auction then
+        begin
+            // the most it will pay, in thousandths; each is a little different
+            me := g.au.cur;
+            top := Min((g.p[me].gold - 20) * 1000, :Worth(me, g.au.sp) * (80 + me * 3));
+            if (g.au.bid + 60) * 10000 <= top * 6 then return :Act('bid50);
+            if (g.au.bid + 10) * 1000 <= top then return :Act('bid10);
+            return :Act('pass);
+        end;
+        if p = 'card then return :Act('card);
+        if p = 'debt then return :RaiseGold();
+        if p = 'tradeask then return :TradeAnswer(:TradeLikes());
+        if p = 'rest then
+        begin
+            :Invest(g.cur);
+            if g.tried then return :Act('endturn);
+            g.tried := true;
+            g.scan := 0;
+        end;
+        nil;
+    end,
+
+    // redeem and build while there is gold to spare
+    Invest: func(q)
+    begin
+        local g := self.g;
+        local busy;
+        repeat
+            busy := nil;
+            for i := kRmSpaces - 1 to 0 by -1 do
+                if g.own[i] = q and g.pawn[i] then
+                    if g.p[q].gold - :RedeemCost(i) > 200 then
+                    begin
+                        :Redeem(q, i);
+                        busy := true;
+                    end;
+            for i := kRmSpaces - 1 to 0 by -1 do
+                if g.own[i] = q then
+                    if :CanUp(q, i) then
+                        if g.p[q].gold - :BuildCost(q, i) > 140 then
+                        begin
+                            :Up(q, i);
+                            busy := true;
+                        end;
+        until not busy;
+        nil;
+    end,
+
+    // On to the next space that could complete a set, one at a time so that
+    // the Newton stays responsive.  If a trade for it is worth proposing, it does.
+    Think: func()
+    begin
+        local g := self.g;
+        local q := g.cur;
+        local s, o;
+        while g.scan < kRmSpaces do
+        begin
+            s := g.scan;
+            g.scan := s + 1;
+            o := g.own[s];
+            if o >= 0 and o <> q and kRmBoard[s][1] = kRmRealm and g.round - g.ask[s] >= 4 then
+                if :Count(q, kRmSets[kRmBoard[s][2]]) > 0 and not :Built(s) then
+                begin
+                    g.ask[s] := g.round;
+                    if :Haggle(q, o, s) then
+                    begin
+                        g.scan := kRmSpaces;
+                        g.ret := 'rest;
+                        g.phase := 'tradeask;
+                        :Say(:Name(q) && "proposes a trade to" && :Name(o) & ".");
+                    end;
+                    return nil;
+                end;
+        end;
+        nil;
+    end,
+
+    // look for a price for s that both like; it is left in g.tr
+    Haggle: func(q, o, s)
+    begin
+        local g := self.g;
+        local set := kRmBoard[s][2];
+        local a0 := :Portfolio(q);
+        local b0 := :Portfolio(o);
+        local a, b, gold, fits;
+        // plain gold first
+        g.own[s] := q;
+        a := :Portfolio(q) - a0;
+        b := :Portfolio(o) - b0;
+        g.own[s] := o;
+        for m := 2 to 6 do
+        begin
+            gold := kRmBoard[s][3] * m div 20 * 10;
+            if g.p[q].gold - gold >= 80 and a > gold * 10 then
+                if :Agrees(a - gold * 10, b + gold * 10) then
+                begin
+                    :TradeClear(q, o);
+                    g.tr.sel[s] := true;
+                    g.tr.gold := gold;
+                    return true;
+                end;
+        end;
+        // then swap something, perhaps with a little gold
+        for t := 0 to kRmSpaces - 1 do
+            if g.own[t] = q then
+            begin
+                fits := not :Built(t);
+                if kRmBoard[t][1] = kRmRealm and kRmBoard[t][2] = set then fits := nil;
+                if fits then
+                begin
+                    g.own[s] := q;
+                    g.own[t] := o;
+                    a := :Portfolio(q) - a0;
+                    b := :Portfolio(o) - b0;
+                    g.own[s] := o;
+                    g.own[t] := q;
+                    for m := 0 to 3 do
+                    begin
+                        gold := m * 50;
+                        if g.p[q].gold - gold >= 80 and a > gold * 10 then
+                            if :Agrees(a - gold * 10, b + gold * 10) then
+                            begin
+                                :TradeClear(q, o);
+                                g.tr.sel[s] := true;
+                                g.tr.sel[t] := true;
+                                g.tr.gold := gold;
+                                return true;
+                            end;
+                    end;
+                end;
+            end;
+        return nil;
+    end,
+
+    // one step at a time towards paying a debt
+    RaiseGold: func()
+    begin
+        local g := self.g;
+        local q := g.cur;
+        local lone;
+        if g.p[q].gold >= g.debt then return :Act('settle);
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = q then
+            begin
+                lone := true;
+                if kRmBoard[i][1] = kRmRealm then lone := :Count(q, kRmSets[kRmBoard[i][2]]) < 2;
+                if lone then if :CanPawn(q, i) then return :Pawn(q, i);
+            end;
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = q then
+            begin
+                if :CanPawn(q, i) then return :Pawn(q, i);
+                if :CanDown(q, i) then return :Down(q, i);
+            end;
+        :Act('ruin);
+    end,
+
+    // ---------------- saving ----------------
+
+    LoadPrefs: func()
+    begin
+        self.g := nil;
+        self.gSeats := Clone(kRmSeats);
+        self.gLimit := 40;
+        self.gSoundOff := nil;
+        self.gFast := nil;
+        try SetRandomSeed(Ticks()); onexception |evt.ex| do nil;
+        try
+        begin
+            local prefs := GetAppPrefs(kAppSymbol, Clone({seats: nil}));
+            if prefs.seats then
+            begin
+                self.gSeats := DeepClone(prefs.seats);
+                self.gLimit := prefs.limit;
+                self.gSoundOff := prefs.soundOff;
+                self.gFast := prefs.fast;
+                self.g := DeepClone(prefs.game);
+            end;
+        end
+        onexception |evt.ex| do nil;
+    end,
+
+    SavePrefs: func()
+    begin
+        try
+        begin
+            local prefs := GetAppPrefs(kAppSymbol, Clone({seats: nil}));
+            prefs.seats := DeepClone(self.gSeats);
+            prefs.limit := self.gLimit;
+            prefs.soundOff := self.gSoundOff;
+            prefs.fast := self.gFast;
+            prefs.game := DeepClone(self.g);
+            EntryChangeXmit(prefs, kAppSymbol);
+        end
+        onexception |evt.ex| do nil;
+        nil;
+    end
+});
+

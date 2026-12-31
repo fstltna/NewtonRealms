@@ -1,0 +1,1119 @@
+    // =================================================================
+    //  Part 2: the rules, and how the Newton plays.  All whole numbers;
+    //  they come out the same as in HollyRealms.
+    // =================================================================
+
+    Name: func(q) kRmHeroes[self.g.p[q].hero],
+
+    Ownable: func(s)
+    begin
+        local k := kRmBoard[s][1];
+        return k >= kRmRealm and k <= kRmGuild;
+    end,
+
+    // how many of these spaces belong to q
+    Count: func(q, list)
+    begin
+        local n := 0;
+        foreach s in list do if self.g.own[s] = q then n := n + 1;
+        return n;
+    end,
+
+    Whole: func(q, set) :Count(q, kRmSets[set]) = Length(kRmSets[set]),
+
+    // are there towers anywhere in this space's set?
+    Built: func(s)
+    begin
+        if kRmBoard[s][1] <> kRmRealm then return nil;
+        foreach i in kRmSets[kRmBoard[s][2]] do if self.g.lv[i] > 0 then return true;
+        return nil;
+    end,
+
+    RentAt: func(s, level, whole)
+    begin
+        local r := (kRmBoard[s][3] * 4 + 50) div 100 * 2 * kRmTimes[level];
+        if level = 0 and whole then r := r * 2;
+        return r;
+    end,
+
+    // what a visitor pays, with the roll that is on the dice
+    Rent: func(s, visitor)
+    begin
+        local g := self.g;
+        local q := g.own[s];
+        local k := kRmBoard[s][1];
+        local r, a, b;
+        if q < 0 or q = visitor or g.pawn[s] or g.dragon = s then return 0;
+        if k = kRmRealm then r := :RentAt(s, g.lv[s], :Whole(q, kRmBoard[s][2]))
+        else if k = kRmPortal then
+        begin
+            r := 25;
+            for i := 2 to :Count(q, kRmPortals) do r := r * 2;
+        end
+        else if :Count(q, kRmGuilds) = 2 then r := (g.d1 + g.d2) * 10
+        else r := (g.d1 + g.d2) * 4;
+        a := 10;
+        b := 10;
+        if g.p[visitor].hero = kRmRogue then a := 9;
+        if g.p[q].hero = kRmNecro then b := 11;
+        return (r * a * b + 50) div 100;
+    end,
+
+    BuildCost: func(q, s)
+    begin
+        local c := kRmSetCost[kRmBoard[s][2]];
+        if self.g.p[q].hero = kRmDwarf then c := c * 8 div 10;
+        return c;
+    end,
+
+    RazeGain: func(s) kRmSetCost[kRmBoard[s][2]] * 4 div 10,
+    PawnValue: func(s) kRmBoard[s][3] div 2,
+    RedeemCost: func(s) kRmBoard[s][3] * 55 div 100,
+
+    CanUp: func(q, s)
+    begin
+        local g := self.g;
+        local set := kRmBoard[s][2];
+        if g.own[s] <> q or kRmBoard[s][1] <> kRmRealm then return nil;
+        if g.lv[s] >= 4 or not :Whole(q, set) then return nil;
+        foreach i in kRmSets[set] do if g.pawn[i] or g.lv[i] < g.lv[s] then return nil;
+        return g.p[q].gold >= :BuildCost(q, s);
+    end,
+
+    CanDown: func(q, s)
+    begin
+        local g := self.g;
+        if g.own[s] <> q or kRmBoard[s][1] <> kRmRealm then return nil;
+        if g.lv[s] = 0 then return nil;
+        foreach i in kRmSets[kRmBoard[s][2]] do if g.lv[i] > g.lv[s] then return nil;
+        return true;
+    end,
+
+    CanPawn: func(q, s) self.g.own[s] = q and not self.g.pawn[s] and not :Built(s),
+
+    CanRedeem: func(q, s) self.g.own[s] = q and self.g.pawn[s] and self.g.p[q].gold >= :RedeemCost(s),
+
+    Gold: func(q, n)
+    begin
+        self.g.p[q].gold := self.g.p[q].gold + n;
+        nil;
+    end,
+
+    Up: func(q, s)
+    begin
+        local g := self.g;
+        :Gold(q, -:BuildCost(q, s));
+        g.lv[s] := g.lv[s] + 1;
+        :Sound(kRmBuildSnd);
+        if g.lv[s] = 4 then :Say(:Name(q) && "crowns" && kRmBoard[s][0] && "with a castle.")
+        else :Say(:Name(q) && "raises a tower at" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    Down: func(q, s)
+    begin
+        :Gold(q, :RazeGain(s));
+        self.g.lv[s] := self.g.lv[s] - 1;
+        :Sound(kRmPaySnd);
+        :Say(:Name(q) && "tears down work at" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    Pawn: func(q, s)
+    begin
+        :Gold(q, :PawnValue(s));
+        self.g.pawn[s] := true;
+        :Sound(kRmPaySnd);
+        :Say(:Name(q) && "pawns" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    Redeem: func(q, s)
+    begin
+        :Gold(q, -:RedeemCost(s));
+        self.g.pawn[s] := nil;
+        :Sound(kRmCoinSnd);
+        :Say(:Name(q) && "redeems" && kRmBoard[s][0] & ".");
+        nil;
+    end,
+
+    // gold and the face value of everything owned: decides timed games
+    Wealth: func(q)
+    begin
+        local g := self.g;
+        local v := g.p[q].gold;
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = q then
+            begin
+                if g.pawn[i] then v := v + :PawnValue(i) else v := v + kRmBoard[i][3];
+                if g.lv[i] > 0 then v := v + g.lv[i] * kRmSetCost[kRmBoard[i][2]];
+            end;
+        return v;
+    end,
+
+    // What all that q has is worth to the Newton, in tenths of gold: sets
+    // count for more than their parts
+    Portfolio: func(q)
+    begin
+        local g := self.g;
+        local own := g.own;
+        local v := g.p[q].gold * 10;
+        local n, w;
+        foreach set in kRmSets do
+        begin
+            n := 0;
+            w := 0;
+            foreach i in set do
+                if own[i] = q then
+                begin
+                    n := n + 1;
+                    w := w + kRmBoard[i][3];
+                    if g.pawn[i] then v := v - :RedeemCost(i) * 10;
+                end;
+            if n > 0 then
+                if n = Length(set) then v := v + w * 22
+                else if n > 1 then v := v + w * 13
+                else v := v + w * 10;
+        end;
+        n := 0;
+        foreach i in kRmPortals do
+            if own[i] = q then
+            begin
+                n := n + 1;
+                if g.pawn[i] then v := v - :RedeemCost(i) * 10;
+            end;
+        v := v + n * 200 * (8 + n * 2);
+        n := 0;
+        foreach i in kRmGuilds do
+            if own[i] = q then
+            begin
+                n := n + 1;
+                if g.pawn[i] then v := v - :RedeemCost(i) * 10;
+            end;
+        return v + n * 150 * (7 + n * 3);
+    end,
+
+    // what space s would be worth to q, in tenths
+    Worth: func(q, s)
+    begin
+        local a := :Portfolio(q);
+        local old := self.g.own[s];
+        local b;
+        self.g.own[s] := q;
+        b := :Portfolio(q);
+        self.g.own[s] := old;
+        return b - a;
+    end,
+
+    // ---------------- trades ----------------
+
+    TradeClear: func(a, b)
+    begin
+        local tr := self.g.tr;
+        tr.src := a;
+        tr.dst := b;
+        tr.gold := 0;
+        tr.sel := Array(kRmSpaces, nil);
+        nil;
+    end,
+
+    // the chosen spaces change hands; doing it twice puts them back
+    TradeSwap: func()
+    begin
+        local g := self.g;
+        local tr := g.tr;
+        for i := 0 to kRmSpaces - 1 do
+            if tr.sel[i] then
+                if g.own[i] = tr.src then g.own[i] := tr.dst else g.own[i] := tr.src;
+        nil;
+    end,
+
+    // what the spaces alone do for both sides, in tenths; gold comes on top
+    TradeGain: func()
+    begin
+        local tr := self.g.tr;
+        local a := :Portfolio(tr.src);
+        local b := :Portfolio(tr.dst);
+        :TradeSwap();
+        a := :Portfolio(tr.src) - a;
+        b := :Portfolio(tr.dst) - b;
+        :TradeSwap();
+        return [a, b];
+    end,
+
+    TradeValid: func()
+    begin
+        local g := self.g;
+        local n := 0;
+        foreach x in g.tr.sel do if x then n := n + 1;
+        if n = 0 then return nil;
+        if g.tr.gold > g.p[g.tr.src].gold then return nil;
+        if -g.tr.gold > g.p[g.tr.dst].gold then return nil;
+        return true;
+    end,
+
+    // would a Newton agree, when the two sides gain this much?
+    Agrees: func(a, b) b >= 100 and b * 100 >= a * 35,
+
+    TradeLikes: func()
+    begin
+        local gain;
+        if not :TradeValid() then return nil;
+        gain := :TradeGain();
+        return :Agrees(gain[0] - self.g.tr.gold * 10, gain[1] + self.g.tr.gold * 10);
+    end,
+
+    TradeAnswer: func(yes)
+    begin
+        local g := self.g;
+        local tr := g.tr;
+        if yes then
+        begin
+            :TradeSwap();
+            :Gold(tr.src, -tr.gold);
+            :Gold(tr.dst, tr.gold);
+            :Sound(kRmCoinSnd);
+            :Say(:Name(tr.src) && "and" && :Name(tr.dst) && "shake hands on a trade.");
+        end
+        else :Say(:Name(tr.dst) && "turns down the trade.");
+        g.phase := g.ret;
+        nil;
+    end,
+
+    NextPartner: func()
+    begin
+        local g := self.g;
+        local t := g.tr.dst;
+        repeat t := (t + 1) mod Length(g.p) until t <> g.cur and g.p[t].alive;
+        :TradeClear(g.cur, t);
+        nil;
+    end,
+
+    // ---------------- the course of a game ----------------
+
+    // It changes no views, so it can be used while the application opens.
+    NewGame: func()
+    begin
+        local g := Clone({p: nil, cur: 0, round: 1, limit: self.gLimit, own: nil, lv: nil, pawn: nil, ask: nil,
+                          phase: 'roll, ret: 'roll, d1: 3, d2: 4, ticks: 0, dbl: 0, again: nil, steps: 0, dir: 1,
+                          dragon: kRmLair, hoard: 50, deck: nil, deckpos: nil, card: nil, debt: 0, debtto: -1,
+                          au: nil, tr: nil, sel: nil, tried: nil, scan: 0, log: nil, winner: 0});
+        g.p := Array(0, nil);
+        for i := 0 to 5 do
+            if self.gSeats[i] > 0 then
+                AddArraySlot(g.p, {hero: i, human: self.gSeats[i] = 1, gold: kRmStartGold, pos: 0, jail: 0, pard: 0, alive: true});
+        g.own := Array(kRmSpaces, -1);
+        g.lv := Array(kRmSpaces, 0);
+        g.pawn := Array(kRmSpaces, nil);
+        g.ask := Array(kRmSpaces, -9);
+        g.log := Array(0, nil);
+        g.tr := {src: 0, dst: 0, gold: 0, sel: Array(kRmSpaces, nil)};
+        g.deck := [:Shuffled(), :Shuffled()];
+        g.deckpos := [0, 0];
+        g.cur := Random(0, Length(g.p) - 1);
+        self.g := g;
+        self.gLines := nil;
+        self.gSure := nil;
+        :Say("The heroes gather at the Gate." && :Name(g.cur) && "goes first.");
+        nil;
+    end,
+
+    Shuffled: func()
+    begin
+        local d := Array(12, 0);
+        local j, t;
+        for i := 0 to 11 do d[i] := i;
+        for i := 11 to 1 by -1 do
+        begin
+            j := Random(0, i);
+            t := d[i];
+            d[i] := d[j];
+            d[j] := t;
+        end;
+        return d;
+    end,
+
+    // who has to decide right now?
+    Decider: func()
+    begin
+        local g := self.g;
+        if g.phase = 'auction then return g.au.cur;
+        if g.phase = 'tradeask then return g.tr.dst;
+        if g.phase = 'over then return g.winner;
+        return g.cur;
+    end,
+
+    StartTurn: func()
+    begin
+        local g := self.g;
+        g.phase := 'roll;
+        g.dbl := 0;
+        g.again := nil;
+        g.tried := nil;
+        g.sel := nil;
+        // in case the Newton is reset while people play
+        if g.p[g.cur].human then :SavePrefs();
+        nil;
+    end,
+
+    GameOver: func(q)
+    begin
+        self.g.winner := q;
+        self.g.phase := 'over;
+        self.g.sel := nil;
+        :Say(:Name(q) && "rules them all.");
+        :Sound(kRmWinSnd);
+        :SavePrefs();
+        nil;
+    end,
+
+    NextPlayer: func()
+    begin
+        local g := self.g;
+        local old := g.cur;
+        local best, top, v;
+        repeat g.cur := (g.cur + 1) mod Length(g.p) until g.p[g.cur].alive;
+        if g.cur <= old then
+        begin
+            if g.limit > 0 and g.round >= g.limit then
+            begin
+                top := -1;
+                for i := 0 to Length(g.p) - 1 do
+                    if g.p[i].alive then
+                    begin
+                        v := :Wealth(i);
+                        if v > top then
+                        begin
+                            top := v;
+                            best := i;
+                        end;
+                    end;
+                return :GameOver(best);
+            end;
+            g.round := g.round + 1;
+        end;
+        :StartTurn();
+    end,
+
+    Finish: func()
+    begin
+        self.g.phase := 'rest;
+        nil;
+    end,
+
+    DragonFlies: func()
+    begin
+        local g := self.g;
+        local old := g.dragon;
+        repeat g.dragon := Random(0, kRmSpaces - 1) until g.dragon <> old and :Ownable(g.dragon);
+        :Sound(kRmDragonSnd);
+        :Say("The dragon settles on" && kRmBoard[g.dragon][0] & ". No rent there!");
+        nil;
+    end,
+
+    ToDungeon: func(q)
+    begin
+        self.g.p[q].pos := kRmDungeon;
+        self.g.p[q].jail := 1;
+        self.g.again := nil;
+        :Sound(kRmPaySnd);
+        :Say(:Name(q) && "is thrown in the dungeon.");
+        :Finish();
+    end,
+
+    // pay another hero, or into the Moonwell (-1)
+    Charge: func(amount, payee)
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        if q.gold < amount then
+        begin
+            g.debt := amount;
+            g.debtto := payee;
+            g.phase := 'debt;
+            :Say(:Name(g.cur) && "owes" && amount && "and has only" && q.gold & ".");
+            return nil;
+        end;
+        q.gold := q.gold - amount;
+        if payee >= 0 then :Gold(payee, amount) else g.hoard := g.hoard + amount;
+        :Sound(kRmPaySnd);
+        :Finish();
+    end,
+
+    // ---------------- auctions ----------------
+
+    AuctionStart: func(s)
+    begin
+        local g := self.g;
+        local inn := Array(Length(g.p), nil);
+        for i := 0 to Length(g.p) - 1 do inn[i] := g.p[i].alive;
+        g.au := {sp: s, bid: 0, who: -1, cur: g.cur, inn: inn};
+        g.phase := 'auction;
+        :Say(kRmBoard[s][0] && "goes to auction.");
+        nil;
+    end,
+
+    // after a bid or a pass: close the auction or ask the next one
+    AuctionNext: func()
+    begin
+        local g := self.g;
+        local au := g.au;
+        local n := 0;
+        foreach x in au.inn do if x then n := n + 1;
+        if n = 0 or (n = 1 and au.who >= 0) then
+        begin
+            if au.who >= 0 then
+            begin
+                :Gold(au.who, -au.bid);
+                g.own[au.sp] := au.who;
+                :Sound(kRmCoinSnd);
+                :Say(:Name(au.who) && "wins" && kRmBoard[au.sp][0] && "for" && au.bid & ".");
+            end
+            else :Say("No one wants" && kRmBoard[au.sp][0] & ".");
+            return :Finish();
+        end;
+        repeat au.cur := (au.cur + 1) mod Length(g.p) until au.inn[au.cur];
+        nil;
+    end,
+
+    Bid: func(add)
+    begin
+        local au := self.g.au;
+        au.bid := au.bid + add;
+        au.who := au.cur;
+        :Sound(kRmStepSnd);
+        :AuctionNext();
+    end,
+
+    // ---------------- moving ----------------
+
+    // the hero has arrived
+    Land: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local s := q.pos;
+        local k := kRmBoard[s][1];
+        local r, d;
+        if :Ownable(s) then
+        begin
+            if g.own[s] < 0 then
+            begin
+                g.phase := 'buy;
+                return nil;
+            end;
+            if g.own[s] = g.cur then return :Finish();
+            if g.dragon = s then
+            begin
+                :Say("The dragon scared the rent collector off." && :Name(g.cur) && "stays free.");
+                return :Finish();
+            end;
+            r := :Rent(s, g.cur);
+            if r = 0 then
+            begin
+                :Say(kRmBoard[s][0] && "is pawned: no rent.");
+                return :Finish();
+            end;
+            :Say(:Name(g.cur) && "owes" && :Name(g.own[s]) && r && "at" && kRmBoard[s][0] & ".");
+            return :Charge(r, g.own[s]);
+        end;
+        if k = kRmTax then
+        begin
+            :Say(:Name(g.cur) && "pays the" && kRmBoard[s][0] & ":" && kRmBoard[s][3] & ".");
+            return :Charge(kRmBoard[s][3], -1);
+        end;
+        if k = kRmCard then
+        begin
+            d := kRmBoard[s][2];
+            if g.deckpos[d] > 11 then
+            begin
+                g.deck[d] := :Shuffled();
+                g.deckpos[d] := 0;
+            end;
+            g.card := [d, g.deck[d][g.deckpos[d]]];
+            g.deckpos[d] := g.deckpos[d] + 1;
+            g.phase := 'card;
+            :Sound(kRmCardSnd);
+            return nil;
+        end;
+        if s = kRmLair then return :ToDungeon(g.cur);
+        if s = kRmWell and g.hoard > 0 then
+        begin
+            q.gold := q.gold + g.hoard;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "finds" && g.hoard && "gold in the Moonwell.");
+            g.hoard := 0;
+        end;
+        :Finish();
+    end,
+
+    Go: func(n, dir)
+    begin
+        self.g.steps := n;
+        self.g.dir := dir;
+        self.g.phase := 'move;
+        nil;
+    end,
+
+    // one space on
+    MoveStep: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local n := kRmGateGold;
+        q.pos := (q.pos + g.dir + kRmSpaces) mod kRmSpaces;
+        g.steps := g.steps - 1;
+        if q.pos = 0 and g.dir = 1 then
+        begin
+            if q.hero = kRmElf then n := n + 40;
+            q.gold := q.gold + n;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "passes the Gate and collects" && n & ".");
+        end
+        else :Sound(kRmStepSnd);
+        if g.steps <= 0 then :Land();
+        nil;
+    end,
+
+    CardApply: func()
+    begin
+        local g := self.g;
+        local c := kRmCards[g.card[0]][g.card[1]];
+        local what := c[1];
+        local v := c[2];
+        local q := g.p[g.cur];
+        local n := 0;
+        local t;
+        if what = 'gold and v < 0 then
+        begin
+            :Say(:Name(g.cur) && "loses" && -v & ".");
+            return :Charge(-v, -1);
+        end;
+        if what = 'gold then
+        begin
+            if q.hero = kRmWizard then v := v * 3 div 2;
+            q.gold := q.gold + v;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "gains" && v & ".");
+            return :Finish();
+        end;
+        if what = 'goto then return :Go((v - q.pos + kRmSpaces) mod kRmSpaces, 1);
+        if what = 'back then return :Go(v, -1);
+        if what = 'portal then
+        begin
+            repeat n := n + 1 until kRmBoard[(q.pos + n) mod kRmSpaces][1] = kRmPortal;
+            return :Go(n, 1);
+        end;
+        if what = 'dungeon then return :ToDungeon(g.cur);
+        if what = 'pardon then
+        begin
+            q.pard := q.pard + 1;
+            :Say(:Name(g.cur) && "tucks away a royal pardon.");
+        end;
+        if what = 'tribute then
+        begin
+            for i := 0 to Length(g.p) - 1 do
+                if i <> g.cur and g.p[i].alive then
+                begin
+                    t := Min(v, g.p[i].gold);
+                    :Gold(i, -t);
+                    n := n + t;
+                end;
+            q.gold := q.gold + n;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "collects" && n && "in tribute.");
+        end;
+        if what = 'repair then
+        begin
+            for i := 0 to kRmSpaces - 1 do if g.own[i] = g.cur then n := n + g.lv[i] * v;
+            if n > 0 then
+            begin
+                :Say(:Name(g.cur) && "pays" && n && "for repairs.");
+                return :Charge(n, -1);
+            end;
+        end;
+        if what = 'dragon then :DragonFlies();
+        :Finish();
+    end,
+
+    // the dice have come to rest
+    Rolled: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local double := g.d1 = g.d2;
+        if q.jail > 0 then
+        begin
+            g.again := nil;
+            if double then
+            begin
+                q.jail := 0;
+                :Say(:Name(g.cur) && "rolls doubles and slips out of the dungeon!");
+                return :Go(g.d1 + g.d2, 1);
+            end;
+            q.jail := q.jail + 1;
+            if q.jail > 3 then
+            begin
+                q.jail := 0;
+                :Say("The jailer gives up on" && :Name(g.cur) & ". Free from next turn.");
+            end
+            else :Say(:Name(g.cur) && "stays locked up.");
+            return :Finish();
+        end;
+        g.again := double;
+        if double then
+        begin
+            g.dbl := g.dbl + 1;
+            if g.dbl = 3 then
+            begin
+                :Say("Three doubles in a row! Witchcraft!");
+                return :ToDungeon(g.cur);
+            end;
+            :DragonFlies();
+        end;
+        :Go(g.d1 + g.d2, 1);
+    end,
+
+    Bankrupt: func()
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        local n := 0;
+        local last;
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = g.cur then
+            begin
+                if g.lv[i] > 0 then q.gold := q.gold + g.lv[i] * :RazeGain(i);
+                g.lv[i] := 0;
+                g.own[i] := g.debtto;
+                if g.debtto < 0 then g.pawn[i] := nil;
+            end;
+        if g.debtto >= 0 then
+        begin
+            :Gold(g.debtto, q.gold);
+            g.p[g.debtto].pard := g.p[g.debtto].pard + q.pard;
+        end;
+        q.gold := 0;
+        q.pard := 0;
+        q.alive := nil;
+        :Say(:Name(g.cur) && "is ruined and leaves the realms.");
+        for i := 0 to Length(g.p) - 1 do
+            if g.p[i].alive then
+            begin
+                n := n + 1;
+                last := i;
+            end;
+        if n = 1 then return :GameOver(last);
+        :NextPlayer();
+    end,
+
+    // ---------------- what people and the Newton can do ----------------
+
+    // a button: the action, and then on with the game
+    DoAct: func(act)
+    begin
+        if act = 'new then return :OpenSeats();
+        if act = 'sure then self.gSure := true
+        else
+        begin
+            self.gSure := nil;
+            :Act(act);
+        end;
+        :Resume();
+        nil;
+    end,
+
+    Act: func(act)
+    begin
+        local g := self.g;
+        local q := g.p[g.cur];
+        if act = 'roll then
+        begin
+            g.phase := 'dice;
+            g.ticks := 5;
+            g.sel := nil;
+            :Sound(kRmDieSnd);
+            return nil;
+        end;
+        if act = 'ransom then
+        begin
+            if q.hero = kRmKnight then :Say(:Name(g.cur) && "gives his word and walks free.")
+            else
+            begin
+                q.gold := q.gold - kRmRansom;
+                g.hoard := g.hoard + kRmRansom;
+                :Say(:Name(g.cur) && "pays the ransom.");
+                :Sound(kRmPaySnd);
+            end;
+            q.jail := 0;
+            return nil;
+        end;
+        if act = 'pardon then
+        begin
+            q.pard := q.pard - 1;
+            q.jail := 0;
+            :Say(:Name(g.cur) && "shows a royal pardon.");
+            return nil;
+        end;
+        if act = 'buy then
+        begin
+            q.gold := q.gold - kRmBoard[q.pos][3];
+            g.own[q.pos] := g.cur;
+            :Sound(kRmCoinSnd);
+            :Say(:Name(g.cur) && "claims" && kRmBoard[q.pos][0] && "for" && kRmBoard[q.pos][3] & ".");
+            return :Finish();
+        end;
+        if act = 'auction then return :AuctionStart(q.pos);
+        if act = 'bid10 then return :Bid(10);
+        if act = 'bid50 then return :Bid(50);
+        if act = 'bid100 then return :Bid(100);
+        if act = 'pass then
+        begin
+            g.au.inn[g.au.cur] := nil;
+            return :AuctionNext();
+        end;
+        if act = 'card then return :CardApply();
+        if act = 'settle then return :Charge(g.debt, g.debtto);
+        if act = 'ruin then return :Bankrupt();
+        if act = 'endturn then
+        begin
+            g.sel := nil;
+            if g.again and q.jail = 0 then
+            begin
+                g.phase := 'roll;
+                return nil;
+            end;
+            return :NextPlayer();
+        end;
+        if act = 'lands then
+        begin
+            g.ret := g.phase;
+            g.phase := 'lands;
+            return nil;
+        end;
+        if act = 'up then return :Up(g.cur, g.sel);
+        if act = 'down then return :Down(g.cur, g.sel);
+        if act = 'pawn then return :Pawn(g.cur, g.sel);
+        if act = 'redeem then return :Redeem(g.cur, g.sel);
+        if act = 'done then
+        begin
+            g.phase := g.ret;
+            g.sel := nil;
+            return nil;
+        end;
+        if act = 'trade then
+        begin
+            g.ret := g.phase;
+            g.phase := 'trade;
+            g.sel := nil;
+            g.tr.dst := g.cur;
+            return :NextPartner();
+        end;
+        if act = 'partner then return :NextPartner();
+        if act = 'offer then
+        begin
+            g.phase := 'tradeask;
+            return nil;
+        end;
+        if act = 'accept then return :TradeAnswer(true);
+        if act = 'decline then return :TradeAnswer(nil);
+        nil;
+    end,
+
+    // Go on from whatever state the game is in: after each step, after
+    // starting a game and after opening the application
+    Resume: func()
+    begin
+        self.gToken := self.gToken + 1;
+        if not self.views or not self.gReady then return nil;
+        :Paint();
+        :Schedule();
+        nil;
+    end,
+
+    Schedule: func()
+    begin
+        local wait := :Pause();
+        if wait and not self.gSeatSlip then AddDelayedSend(self, 'Step, [self.gToken], wait);
+        nil;
+    end,
+
+    // how long until the next thing happens by itself, or nil
+    Pause: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local t;
+        if p = 'over then return nil;
+        if p = 'dice then return 90;
+        if p = 'move then if self.gFast then return 20 else return 110;
+        if g.p[:Decider()].human then return nil;
+        if p = 'rest and g.tried and g.scan < kRmSpaces then return 10;
+        t := 700;
+        if p = 'card then t := 2400;
+        if p = 'buy or p = 'tradeask then t := 1200;
+        if self.gFast then t := t div 4;
+        return t;
+    end,
+
+    // the next thing that happens by itself
+    Step: func(token)
+    begin
+        local g := self.g;
+        if token <> self.gToken or not self.views or not g or self.gSeatSlip then return nil;
+        self.gToken := self.gToken + 1;
+        if g.phase = 'dice then
+        begin
+            g.ticks := g.ticks - 1;
+            if self.gFast then g.ticks := 0;
+            g.d1 := Random(1, 6);
+            g.d2 := Random(1, 6);
+            self.views.board:DoDrawing('PaintDice, []);
+            if g.ticks > 0 then return :Schedule();
+            :Rolled();
+            return :Resume();
+        end;
+        if g.phase = 'move then
+        begin
+            :MoveStep();
+            if g.phase <> 'move then return :Resume();
+            :PaintBoard(nil);
+            return :Schedule();
+        end;
+        if g.phase = 'over or g.p[:Decider()].human then return nil;
+        if g.phase = 'rest and g.tried and g.scan < kRmSpaces then
+        begin
+            // nothing on the screen changes while it looks for a trade
+            :Think();
+            if g.phase = 'rest then return :Schedule();
+            return :Resume();
+        end;
+        g.sel := nil;
+        :Newton();
+        :Resume();
+        nil;
+    end,
+
+    // ---------------- how the Newton plays ----------------
+
+    Newton: func()
+    begin
+        local g := self.g;
+        local p := g.phase;
+        local q := g.p[g.cur];
+        local price, top, me;
+        if p = 'roll then
+        begin
+            if q.jail > 0 then
+            begin
+                if q.hero = kRmKnight then return :Act('ransom);
+                if q.pard > 0 then return :Act('pardon);
+                if q.gold > 400 then return :Act('ransom);
+            end;
+            return :Act('roll);
+        end;
+        if p = 'buy then
+        begin
+            price := kRmBoard[q.pos][3];
+            if q.gold - price >= 40 then return :Act('buy);
+            if q.gold >= price then if :Worth(g.cur, q.pos) > price * 15 then return :Act('buy);
+            return :Act('auction);
+        end;
+        if p = 'auction then
+        begin
+            // the most it will pay, in thousandths; each is a little different
+            me := g.au.cur;
+            top := Min((g.p[me].gold - 20) * 1000, :Worth(me, g.au.sp) * (80 + me * 3));
+            if (g.au.bid + 60) * 10000 <= top * 6 then return :Act('bid50);
+            if (g.au.bid + 10) * 1000 <= top then return :Act('bid10);
+            return :Act('pass);
+        end;
+        if p = 'card then return :Act('card);
+        if p = 'debt then return :RaiseGold();
+        if p = 'tradeask then return :TradeAnswer(:TradeLikes());
+        if p = 'rest then
+        begin
+            :Invest(g.cur);
+            if g.tried then return :Act('endturn);
+            g.tried := true;
+            g.scan := 0;
+        end;
+        nil;
+    end,
+
+    // redeem and build while there is gold to spare
+    Invest: func(q)
+    begin
+        local g := self.g;
+        local busy;
+        repeat
+            busy := nil;
+            for i := kRmSpaces - 1 to 0 by -1 do
+                if g.own[i] = q and g.pawn[i] then
+                    if g.p[q].gold - :RedeemCost(i) > 200 then
+                    begin
+                        :Redeem(q, i);
+                        busy := true;
+                    end;
+            for i := kRmSpaces - 1 to 0 by -1 do
+                if g.own[i] = q then
+                    if :CanUp(q, i) then
+                        if g.p[q].gold - :BuildCost(q, i) > 140 then
+                        begin
+                            :Up(q, i);
+                            busy := true;
+                        end;
+        until not busy;
+        nil;
+    end,
+
+    // On to the next space that could complete a set, one at a time so that
+    // the Newton stays responsive.  If a trade for it is worth proposing, it does.
+    Think: func()
+    begin
+        local g := self.g;
+        local q := g.cur;
+        local s, o;
+        while g.scan < kRmSpaces do
+        begin
+            s := g.scan;
+            g.scan := s + 1;
+            o := g.own[s];
+            if o >= 0 and o <> q and kRmBoard[s][1] = kRmRealm and g.round - g.ask[s] >= 4 then
+                if :Count(q, kRmSets[kRmBoard[s][2]]) > 0 and not :Built(s) then
+                begin
+                    g.ask[s] := g.round;
+                    if :Haggle(q, o, s) then
+                    begin
+                        g.scan := kRmSpaces;
+                        g.ret := 'rest;
+                        g.phase := 'tradeask;
+                        :Say(:Name(q) && "proposes a trade to" && :Name(o) & ".");
+                    end;
+                    return nil;
+                end;
+        end;
+        nil;
+    end,
+
+    // look for a price for s that both like; it is left in g.tr
+    Haggle: func(q, o, s)
+    begin
+        local g := self.g;
+        local set := kRmBoard[s][2];
+        local a0 := :Portfolio(q);
+        local b0 := :Portfolio(o);
+        local a, b, gold, fits;
+        // plain gold first
+        g.own[s] := q;
+        a := :Portfolio(q) - a0;
+        b := :Portfolio(o) - b0;
+        g.own[s] := o;
+        for m := 2 to 6 do
+        begin
+            gold := kRmBoard[s][3] * m div 20 * 10;
+            if g.p[q].gold - gold >= 80 and a > gold * 10 then
+                if :Agrees(a - gold * 10, b + gold * 10) then
+                begin
+                    :TradeClear(q, o);
+                    g.tr.sel[s] := true;
+                    g.tr.gold := gold;
+                    return true;
+                end;
+        end;
+        // then swap something, perhaps with a little gold
+        for t := 0 to kRmSpaces - 1 do
+            if g.own[t] = q then
+            begin
+                fits := not :Built(t);
+                if kRmBoard[t][1] = kRmRealm and kRmBoard[t][2] = set then fits := nil;
+                if fits then
+                begin
+                    g.own[s] := q;
+                    g.own[t] := o;
+                    a := :Portfolio(q) - a0;
+                    b := :Portfolio(o) - b0;
+                    g.own[s] := o;
+                    g.own[t] := q;
+                    for m := 0 to 3 do
+                    begin
+                        gold := m * 50;
+                        if g.p[q].gold - gold >= 80 and a > gold * 10 then
+                            if :Agrees(a - gold * 10, b + gold * 10) then
+                            begin
+                                :TradeClear(q, o);
+                                g.tr.sel[s] := true;
+                                g.tr.sel[t] := true;
+                                g.tr.gold := gold;
+                                return true;
+                            end;
+                    end;
+                end;
+            end;
+        return nil;
+    end,
+
+    // one step at a time towards paying a debt
+    RaiseGold: func()
+    begin
+        local g := self.g;
+        local q := g.cur;
+        local lone;
+        if g.p[q].gold >= g.debt then return :Act('settle);
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = q then
+            begin
+                lone := true;
+                if kRmBoard[i][1] = kRmRealm then lone := :Count(q, kRmSets[kRmBoard[i][2]]) < 2;
+                if lone then if :CanPawn(q, i) then return :Pawn(q, i);
+            end;
+        for i := 0 to kRmSpaces - 1 do
+            if g.own[i] = q then
+            begin
+                if :CanPawn(q, i) then return :Pawn(q, i);
+                if :CanDown(q, i) then return :Down(q, i);
+            end;
+        :Act('ruin);
+    end,
+
+    // ---------------- saving ----------------
+
+    LoadPrefs: func()
+    begin
+        self.g := nil;
+        self.gSeats := Clone(kRmSeats);
+        self.gLimit := 40;
+        self.gSoundOff := nil;
+        self.gFast := nil;
+        try SetRandomSeed(Ticks()); onexception |evt.ex| do nil;
+        try
+        begin
+            local prefs := GetAppPrefs(kAppSymbol, Clone({seats: nil}));
+            if prefs.seats then
+            begin
+                self.gSeats := DeepClone(prefs.seats);
+                self.gLimit := prefs.limit;
+                self.gSoundOff := prefs.soundOff;
+                self.gFast := prefs.fast;
+                self.g := DeepClone(prefs.game);
+            end;
+        end
+        onexception |evt.ex| do nil;
+    end,
+
+    SavePrefs: func()
+    begin
+        try
+        begin
+            local prefs := GetAppPrefs(kAppSymbol, Clone({seats: nil}));
+            prefs.seats := DeepClone(self.gSeats);
+            prefs.limit := self.gLimit;
+            prefs.soundOff := self.gSoundOff;
+            prefs.fast := self.gFast;
+            prefs.game := DeepClone(self.g);
+            EntryChangeXmit(prefs, kAppSymbol);
+        end
+        onexception |evt.ex| do nil;
+        nil;
+    end
+});
